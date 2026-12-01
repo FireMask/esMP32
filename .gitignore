@@ -1,0 +1,14 @@
+# PlatformIO
+.pio/
+.cache/
+compile_commands.json
+
+# VS Code: keep only the extension recommendations
+.vscode/*
+!.vscode/extensions.json
+
+# IDE-generated suggestion files
+*.optional
+
+# Local flash dumps: binary, keep out of git
+backup/
