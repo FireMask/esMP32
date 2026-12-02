@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status
 
-Early stage: display verified; UI work per `specs/`. No tests yet. Git repo, no commits yet.
+Early stage: display verified; UI work per `specs/`. No tests yet. Git repo.
 
 ## Toolchain
 
@@ -26,6 +26,7 @@ Requirements:
 
 ## References
 
+- C/C++ conventions: `docs/conventions.md` (follow when writing code)
 - Navidrome Subsonic API (endpoint support/quirks): https://www.navidrome.org/docs/developers/subsonic-api/
 - Prior-art ESP32 MP3 players: https://github.com/gusocosta/ESP32_MP3_Player, https://github.com/FireMask/OpenPlayer
 

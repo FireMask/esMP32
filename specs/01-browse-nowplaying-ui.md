@@ -1,6 +1,6 @@
 # SPEC 01 — Browse and Now Playing UI with fake library
 
-> **Status:** Draft
+> **Status:** Approved
 > **Depends on:** none
 > **Date:** 2026-12-01
 > **Objective:** A portrait LovyanGFX UI on the ST7789 that browses a hardcoded album → track library and shows a Now Playing screen with simulated playback, driven by Serial keystrokes.
