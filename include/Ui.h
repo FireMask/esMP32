@@ -10,8 +10,10 @@ class Ui {
 public:
   explicit Ui(Display& lcd);
   void begin();  // draw the initial screen
+  void handleKey(char key);
 
 private:
+  void moveSelection(int8_t delta);
   void drawHeader(const char* title);
   void drawAlbumList();
   void drawAlbumRow(uint8_t index);

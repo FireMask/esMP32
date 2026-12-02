@@ -10,12 +10,12 @@
 **In:**
 
 - Move the `LGFX` display class from `src/main.cpp` to `src/display.h`.
-- Hardcoded library in `src/fake_library.h`: 4 albums, 3–8 tracks each, with title, artist and duration.
+- Hardcoded library in `src/fake_library.h`: 10 albums (more than the 7 visible rows, so the album list scrolls), 3–8 tracks each, with title, artist and duration.
 - Album list screen: scrollable list with the selected row highlighted in teal.
 - Track list screen: the tracks of the selected album, scrollable, selected row highlighted.
 - Now Playing screen: title, artist, album, track N/M, progress bar, elapsed/total time, play/pause icon.
 - Simulated playback: progress advances in real time with `millis()` while playing, freezes when paused, and auto-advances to the next track at the end. Playback stops after the album's last track.
-- Marquee scroll for the selected row's title and the Now Playing title when wider than the screen. Other overflowing text is truncated with "…".
+- Marquee scroll for the selected row's title and the Now Playing title when wider than the screen. Other overflowing text is truncated with "..." (built-in fonts are ASCII only, no "…" glyph).
 - Partial redraws: only changed regions repaint, using small strip sprites (progress bar, marquee line). No full-screen sprite.
 - Serial key input, one char at a time, no Enter needed:
   - `w` / `s`: move selection up/down in lists.
@@ -56,7 +56,7 @@ struct Album {
 };
 
 extern const Album LIBRARY[];
-extern const uint8_t LIBRARY_COUNT;  // 4
+extern const uint8_t LIBRARY_COUNT;  // 10
 
 // src/ui.h — runtime UI state
 enum class Screen : uint8_t { AlbumList, TrackList, NowPlaying };
@@ -87,8 +87,8 @@ Conventions:
 ## Implementation plan
 
 1. Move the `LGFX` class from `src/main.cpp` to `src/display.h`. `main.cpp` includes it and still fills the screen red. Manual test: flash, the screen shows red.
-2. Create `src/fake_library.h` with the `Track` / `Album` structs and 4 albums of 3–8 ASCII tracks. Make at least one title longer than the screen width and at least one track very short (~0:10) for testing auto-advance. `setup()` prints the library over Serial. Manual test: `pio device monitor` shows every album and track.
-3. Create `src/ui.h` / `src/ui.cpp` with `UiState`, the dark theme colors, and the album list screen (rows, teal highlight, truncation with "…"). Manual test: flash, the album list is visible.
+2. Create `src/fake_library.h` with the `Track` / `Album` structs and 10 albums of 3–8 ASCII tracks. Make at least one title longer than the screen width and at least one track very short (~0:10) for testing auto-advance. `setup()` prints the library over Serial. Manual test: `pio device monitor` shows every album and track.
+3. Create `src/ui.h` / `src/ui.cpp` with `UiState`, the dark theme colors, and the album list screen (rows, teal highlight, truncation with "..."). Manual test: flash, the album list is visible.
 4. Add serial key reading in `main.cpp` and wire `w` / `s` to album list selection with scrolling (`listTop`). Manual test: `w` / `s` move the highlight, and the list scrolls past the visible rows.
 5. Add the track list screen. `d` on an album opens it and `a` returns to the album list. Manual test: navigate into every album and back.
 6. Add `Playback` and the static Now Playing layout (title, artist, album, track N/M, progress bar, times, play/pause icon). `d` on a track loads it and opens Now Playing. `a` returns to the track list. `p` on browse screens jumps to Now Playing. Manual test: select a track, the fields match the library.
@@ -113,7 +113,7 @@ Each step builds and flashes on its own.
 - [ ] `n` / `b` change to the next/previous track, and the Now Playing fields update.
 - [ ] A track that reaches its end auto-advances to the next track. After the last track of the album, playback stops in the paused state.
 - [ ] A title wider than 172px scrolls horizontally on the selected row and on Now Playing. A title that fits does not move.
-- [ ] Non-selected overflowing titles end in "…".
+- [ ] Non-selected overflowing titles end in "...".
 - [ ] No visible full-screen flicker during progress updates or marquee scrolling.
 - [ ] Free heap reported over Serial after boot is at least 150 KB (no full-screen sprite).
 

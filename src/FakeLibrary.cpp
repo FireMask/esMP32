@@ -34,6 +34,57 @@ const Track kGlassGardenTracks[] = {
   {"Shattered Pane", 181},
 };
 
+const Track kTidalTracks[] = {
+  {"Undertow", 228},
+  {"Salt Lines", 193},
+  {"Moon Pull", 255},
+  {"Breakwater", 210},
+  {"Ebb", 174},
+  {"Driftwood Choir", 296},
+};
+
+const Track kSignalTracks[] = {
+  {"Carrier Wave", 201},
+  {"Packet Loss", 166},
+  {"Handshake", 239},
+};
+
+const Track kLanternTracks[] = {
+  {"Paper Lantern", 247},
+  {"Moth", 182},
+  {"Wick", 205},
+  {"Ember Waltz", 271},
+  {"Smoke Signals", 233},
+  {"Dawn Patrol", 218},
+  {"Ashes", 160},
+};
+
+const Track kQuietHoursTracks[] = {
+  {"3 AM", 195},
+  {"Kettle", 142},
+  {"Floorboards", 226},
+  {"Insomnia Blues", 284},
+};
+
+const Track kMountainTracks[] = {
+  {"Switchback", 262},
+  {"Scree", 178},
+  {"Thin Air", 307},
+  {"Summit Fever", 249},
+  {"Descent", 221},
+};
+
+const Track kArcadeTracks[] = {
+  {"Insert Coin", 121},
+  {"High Score", 188},
+  {"Pixel Rain", 207},
+  {"Continue?", 96},
+  {"Game Over Is Just a Suggestion", 232},
+  {"Attract Mode", 254},
+  {"Credits", 175},
+  {"Bonus Stage", 199},
+};
+
 }  // namespace
 
 const Album kLibrary[] = {
@@ -42,6 +93,13 @@ const Album kLibrary[] = {
   {"Copper Fields", "Hollow Plains Collective", kCopperFieldsTracks,
    sizeof(kCopperFieldsTracks) / sizeof(Track)},
   {"Glass Garden", "Verdant", kGlassGardenTracks, sizeof(kGlassGardenTracks) / sizeof(Track)},
+  {"Tidal", "Sea of Static", kTidalTracks, sizeof(kTidalTracks) / sizeof(Track)},
+  {"Signal", "Relay Nine", kSignalTracks, sizeof(kSignalTracks) / sizeof(Track)},
+  {"Songs for Lanterns and Long Walks Home", "Wren & Ash", kLanternTracks,  // truncation test
+   sizeof(kLanternTracks) / sizeof(Track)},
+  {"Quiet Hours", "Mira Lune", kQuietHoursTracks, sizeof(kQuietHoursTracks) / sizeof(Track)},
+  {"Altitude", "Granite Echo", kMountainTracks, sizeof(kMountainTracks) / sizeof(Track)},
+  {"Arcade Nights", "Bit Shifters", kArcadeTracks, sizeof(kArcadeTracks) / sizeof(Track)},
 };
 
 const uint8_t kLibraryCount = sizeof(kLibrary) / sizeof(kLibrary[0]);

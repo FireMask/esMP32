@@ -29,4 +29,7 @@ void setup() {
   Serial.printf("Free heap: %u bytes\n", ESP.getFreeHeap());
 }
 
-void loop() {}
+void loop() {
+  // Non-blocking: one char per key, no Enter needed
+  while (Serial.available()) ui.handleKey(Serial.read());
+}
