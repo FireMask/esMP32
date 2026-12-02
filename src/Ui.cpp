@@ -5,8 +5,8 @@
 #include <string.h>
 
 #include "Display.h"
-#include "FakeLibrary.h"
 #include "Theme.h"
+#include "WifiLink.h"
 
 namespace {
 const lgfx::IFont* const kFontHeader = &fonts::FreeSansBold9pt7b;
@@ -16,6 +16,15 @@ const lgfx::IFont* const kFontSub = &fonts::Font2;
 // Seconds as m:ss
 void formatTime(char* buf, size_t size, uint32_t sec) {
   snprintf(buf, size, "%lu:%02lu", (unsigned long)(sec / 60), (unsigned long)(sec % 60));
+}
+// Short error line for the status screen and list area
+const char* errorMessage(FetchResult r) {
+  switch (r) {
+    case FetchResult::NoWifi: return "No WiFi";
+    case FetchResult::Network: return "Server unreachable";
+    case FetchResult::Auth: return "Auth failed";
+    default: return "Bad response";
+  }
 }
 }  // namespace
 
@@ -45,8 +54,41 @@ void Ui::begin() {
   progressStrip.createSprite(kScreenW, kNpStripH);  // ~9.6 KB, allocated once
   marqueeStrip.setColorDepth(16);
   marqueeStrip.createSprite(kScreenW - 2 * kPadX, kMarqueeH);  // ~6 KB, allocated once
+  boot();
+}
+
+void Ui::boot() {
+  state.failed = LoadKind::Artists;  // boot load: until it succeeds, retry redoes the whole boot
+  showStatus("Connecting WiFi...", false);
+  if (!wifiConnect(15000)) {
+    showStatus(errorMessage(FetchResult::NoWifi), true);
+    return;
+  }
+  showStatus("Loading artists...", false);
+  const FetchResult result = client.fetchArtists(lib);
+  log_i("getArtists: %s, %u artists", fetchResultName(result), lib.artistCount);
+  if (result != FetchResult::Ok) {
+    showStatus(errorMessage(result), true);
+    return;
+  }
+  state.failed = LoadKind::None;
+  state.artistSel = 0;
+  showList(Screen::ArtistList);
+}
+
+void Ui::showStatus(const char* message, bool retry) {
+  state.screen = Screen::Status;
+  marquee.text = nullptr;
   lcd.fillScreen(kColorBg);
-  drawList();
+  lcd.setTextDatum(textdatum_t::middle_center);
+  lcd.setFont(kFontTitle);
+  lcd.setTextColor(kColorText);
+  lcd.drawString(message, kScreenW / 2, kScreenH / 2);
+  if (retry) {
+    lcd.setFont(kFontSub);
+    lcd.setTextColor(kColorTextDim);
+    lcd.drawString("d: retry", kScreenW / 2, kScreenH / 2 + 28);
+  }
 }
 
 void Ui::handleKey(char key) {
@@ -54,29 +96,40 @@ void Ui::handleKey(char key) {
     case 'w': moveSelection(-1); break;
     case 's': moveSelection(1); break;
     case 'd':
-      if (state.screen == Screen::AlbumList) {
-        state.trackSel = 0;
-        showList(Screen::TrackList);
+      if (state.screen == Screen::Status) {
+        if (state.failed == LoadKind::Artists) boot();
+      } else if (state.screen == Screen::ArtistList) {
+        if (lib.artistCount) openArtist();
+      } else if (state.screen == Screen::AlbumList) {
+        if (listFailed()) openArtist();  // retry
+        else if (lib.albumCount) openAlbum();
       } else if (state.screen == Screen::TrackList) {
-        startTrack(state.albumSel, state.trackSel);
-        showNowPlaying();
+        if (listFailed()) {
+          openAlbum();  // retry
+        } else if (lib.trackCount) {
+          loadAlbum();
+          startTrack(state.trackSel);
+          showNowPlaying();
+        }
       }
       break;
     case 'a':
-      if (state.screen == Screen::TrackList) {
-        showList(Screen::AlbumList);
+      if (state.screen == Screen::AlbumList) {
+        state.failed = LoadKind::None;
+        showList(Screen::ArtistList);
+      } else if (state.screen == Screen::TrackList) {
+        state.failed = LoadKind::None;
+        showList(Screen::AlbumList);  // albums stay loaded: no fetch
       } else if (state.screen == Screen::NowPlaying) {
-        // Back to the playing album's track list; playback continues
-        state.albumSel = playback.album;
-        state.trackSel = playback.track;
-        showList(Screen::TrackList);
+        // Back to the list Now Playing was opened from; playback continues
+        showList(npReturn);
       }
       break;
     case 'p':
       if (state.screen == Screen::NowPlaying) {
         playback.playing = !playback.playing;  // update() keeps lastTickMs fresh, so no jump on resume
         drawPlayIcon();
-      } else if (playback.album >= 0) {
+      } else if (playback.loaded) {
         showNowPlaying();
       }
       break;
@@ -86,11 +139,11 @@ void Ui::handleKey(char key) {
 }
 
 void Ui::skipTrack(int8_t delta) {
-  if (playback.album < 0) return;
+  if (!playback.loaded) return;
   const int16_t next = playback.track + delta;
-  if (next < 0 || next >= kLibrary[playback.album].trackCount) return;  // no wrap-around
+  if (next < 0 || next >= playback.trackCount) return;  // no wrap-around
   const bool wasPlaying = playback.playing;
-  startTrack(playback.album, next);
+  startTrack(next);
   playback.playing = wasPlaying;  // skipping keeps play/pause as it was
   if (state.screen == Screen::NowPlaying) drawNowPlaying();
 }
@@ -103,14 +156,14 @@ void Ui::update() {
     drawMarquee();
   }
 
-  if (playback.album < 0) return;
+  if (!playback.loaded) return;
   if (playback.playing) playback.posMs += now - playback.lastTickMs;  // unsigned: overflow-safe
   playback.lastTickMs = now;
 
-  const uint32_t totalMs = kLibrary[playback.album].tracks[playback.track].durationSec * 1000UL;
+  const uint32_t totalMs = playback.tracks[playback.track].durationSec * 1000UL;
   if (playback.posMs >= totalMs) {
-    if (playback.track + 1 < kLibrary[playback.album].trackCount) {
-      startTrack(playback.album, playback.track + 1);  // auto-advance
+    if (playback.track + 1 < playback.trackCount) {
+      startTrack(playback.track + 1);  // auto-advance
       if (state.screen == Screen::NowPlaying) drawNowPlaying();
     } else {
       // End of album: stop paused at the end of the last track
@@ -125,42 +178,122 @@ void Ui::update() {
 void Ui::showList(Screen screen) {
   state.screen = screen;
   // listTop is shared by both lists, so pick an offset that keeps the selection in view
-  const uint8_t count = listCount();
-  const uint8_t maxTop = count > kVisibleRows ? count - kVisibleRows : 0;
-  const uint8_t sel = listSel();
+  const uint16_t count = listCount();
+  const uint16_t maxTop = count > kVisibleRows ? count - kVisibleRows : 0;
+  const uint16_t sel = listSel();
   state.listTop = sel < maxTop ? sel : maxTop;
   drawList();
 }
 
 void Ui::showNowPlaying() {
+  npReturn = state.screen;
   state.screen = Screen::NowPlaying;
   drawNowPlaying();
 }
 
-void Ui::startTrack(uint8_t album, uint8_t track) {
-  playback.album = album;
+void Ui::openArtist() {
+  state.screen = Screen::AlbumList;
+  state.failed = LoadKind::None;
+  if (lib.albumsOf != state.artistSel) {
+    drawHeader(lib.artists[state.artistSel].name);
+    drawListMessage("Loading...", false);
+    const FetchResult result = client.fetchAlbums(lib, state.artistSel);
+    log_i("getArtist: %s, %u albums", fetchResultName(result), lib.albumCount);
+    if (result != FetchResult::Ok) {
+      lib.albumCount = 0;
+      lib.albumsOf = -1;  // nothing valid loaded: next open fetches again
+      state.failed = LoadKind::Albums;
+      loadError = result;
+    }
+    state.albumSel = 0;
+  }
+  showList(Screen::AlbumList);
+}
+
+void Ui::openAlbum() {
+  state.screen = Screen::TrackList;
+  state.failed = LoadKind::None;
+  drawHeader(lib.albums[state.albumSel].title);
+  drawListMessage("Loading...", false);
+  const FetchResult result = client.fetchTracks(lib, state.albumSel);
+  log_i("getAlbum: %s, %u tracks", fetchResultName(result), lib.trackCount);
+  if (result != FetchResult::Ok) {
+    lib.trackCount = 0;
+    state.failed = LoadKind::Tracks;
+    loadError = result;
+  }
+  state.trackSel = 0;
+  showList(Screen::TrackList);
+}
+
+bool Ui::listFailed() const {
+  return (state.screen == Screen::AlbumList && state.failed == LoadKind::Albums) ||
+         (state.screen == Screen::TrackList && state.failed == LoadKind::Tracks);
+}
+
+void Ui::drawListMessage(const char* message, bool retry) {
+  marquee.text = nullptr;
+  lcd.fillRect(0, kHeaderH, kScreenW, kScreenH - kHeaderH, kColorBg);
+  const int16_t cy = kListTop + (kScreenH - kListTop) / 2;
+  lcd.setTextDatum(textdatum_t::middle_center);
+  lcd.setFont(kFontTitle);
+  lcd.setTextColor(kColorText);
+  lcd.drawString(message, kScreenW / 2, cy);
+  if (retry) {
+    lcd.setFont(kFontSub);
+    lcd.setTextColor(kColorTextDim);
+    lcd.drawString("d: retry  a: back", kScreenW / 2, cy + 28);
+  }
+}
+
+void Ui::loadAlbum() {
+  strlcpy(playback.albumTitle, lib.albums[state.albumSel].title, sizeof(playback.albumTitle));
+  playback.trackCount = lib.trackCount;
+  memcpy(playback.tracks, lib.tracks, lib.trackCount * sizeof(Track));
+  playback.loaded = true;
+}
+
+void Ui::startTrack(uint8_t track) {
   playback.track = track;
   playback.playing = true;
   playback.posMs = 0;
   playback.lastTickMs = millis();
 }
 
-uint8_t Ui::listCount() const {
-  return state.screen == Screen::AlbumList ? kLibraryCount : kLibrary[state.albumSel].trackCount;
+uint16_t Ui::listCount() const {
+  switch (state.screen) {
+    case Screen::ArtistList: return lib.artistCount;
+    case Screen::AlbumList: return lib.albumCount;
+    case Screen::TrackList: return lib.trackCount;
+    default: return 0;
+  }
 }
 
-uint8_t& Ui::listSel() {
-  return state.screen == Screen::AlbumList ? state.albumSel : state.trackSel;
+uint16_t Ui::listSel() const {
+  switch (state.screen) {
+    case Screen::ArtistList: return state.artistSel;
+    case Screen::AlbumList: return state.albumSel;
+    case Screen::TrackList: return state.trackSel;
+    default: return 0;
+  }
+}
+
+void Ui::setListSel(uint16_t sel) {
+  switch (state.screen) {
+    case Screen::ArtistList: state.artistSel = sel; break;
+    case Screen::AlbumList: state.albumSel = sel; break;
+    case Screen::TrackList: state.trackSel = sel; break;
+    default: break;
+  }
 }
 
 void Ui::moveSelection(int8_t delta) {
-  if (state.screen == Screen::NowPlaying) return;
-  uint8_t& sel = listSel();
-  const int16_t next = sel + delta;
+  if (state.screen == Screen::NowPlaying || state.screen == Screen::Status) return;
+  const uint16_t prev = listSel();
+  const int32_t next = prev + delta;
   if (next < 0 || next >= listCount()) return;  // no wrap-around
 
-  const uint8_t prev = sel;
-  sel = next;
+  setListSel(next);
   if (next < state.listTop) {
     state.listTop = next;
   } else if (next >= state.listTop + kVisibleRows) {
@@ -184,25 +317,45 @@ void Ui::drawHeader(const char* title) {
 }
 
 void Ui::drawList() {
-  drawHeader(state.screen == Screen::AlbumList ? "Albums" : kLibrary[state.albumSel].title);
+  const char* header = "Artists";
+  if (state.screen == Screen::AlbumList && lib.albumsOf >= 0) {
+    header = lib.artists[lib.albumsOf].name;
+  } else if (state.screen == Screen::AlbumList) {
+    header = lib.artists[state.artistSel].name;  // load failed: nothing loaded yet
+  } else if (state.screen == Screen::TrackList) {
+    header = lib.albums[state.albumSel].title;
+  }
+  drawHeader(header);
+  if (listFailed()) {
+    drawListMessage(errorMessage(loadError), true);
+    return;
+  }
   // Each row paints its own background, so only the area below the last row is cleared (no flicker)
-  const uint8_t count = listCount();
-  uint8_t i = state.listTop;
+  const uint16_t count = listCount();
+  uint16_t i = state.listTop;
   for (; i < count && i < state.listTop + kVisibleRows; i++) drawRow(i);
   const int16_t bottom = kListTop + (i - state.listTop) * kRowH;
   lcd.fillRect(0, bottom, kScreenW, kScreenH - bottom, kColorBg);
 }
 
-void Ui::drawRow(uint8_t index) {
-  const Album& album = kLibrary[state.albumSel];
+void Ui::drawRow(uint16_t index) {
   const char* title;
   const char* sub;
   char subBuf[24];
-  if (state.screen == Screen::AlbumList) {
-    title = kLibrary[index].title;
-    sub = kLibrary[index].artist;
+  if (state.screen == Screen::ArtistList) {
+    const Artist& artist = lib.artists[index];
+    snprintf(subBuf, sizeof(subBuf), "%u album%s", artist.albumCount,
+             artist.albumCount == 1 ? "" : "s");
+    title = artist.name;
+    sub = subBuf;
+  } else if (state.screen == Screen::AlbumList) {
+    const Album& album = lib.albums[index];
+    if (album.year) snprintf(subBuf, sizeof(subBuf), "%u", album.year);
+    else subBuf[0] = '\0';
+    title = album.title;
+    sub = subBuf;
   } else {
-    const Track& track = album.tracks[index];
+    const Track& track = lib.tracks[index];
     char time[8];
     formatTime(time, sizeof(time), track.durationSec);
     snprintf(subBuf, sizeof(subBuf), "%u. %s", index + 1, time);
@@ -228,8 +381,7 @@ void Ui::drawRow(uint8_t index) {
 }
 
 void Ui::drawNowPlaying() {
-  const Album& album = kLibrary[playback.album];
-  const Track& track = album.tracks[playback.track];
+  const Track& track = playback.tracks[playback.track];
   const int16_t textW = kScreenW - 2 * kPadX;
 
   drawHeader("Now Playing");
@@ -237,7 +389,7 @@ void Ui::drawNowPlaying() {
   lcd.setTextDatum(textdatum_t::top_left);
 
   char buf[24];
-  snprintf(buf, sizeof(buf), "Track %u/%u", playback.track + 1, album.trackCount);
+  snprintf(buf, sizeof(buf), "Track %u/%u", playback.track + 1, playback.trackCount);
   lcd.setFont(kFontSub);
   lcd.setTextColor(kColorTextDim);
   lcd.drawString(buf, kPadX, kNpTrackNoY);
@@ -248,11 +400,11 @@ void Ui::drawNowPlaying() {
   startMarquee(track.title, kFontHeader, kNpTitleY, kColorText, kColorBg);
 
   lcd.setFont(kFontTitle);
-  drawTruncated(album.artist, kPadX, kNpArtistY, textW);
+  drawTruncated(track.artist, kPadX, kNpArtistY, textW);
 
   lcd.setFont(kFontSub);
   lcd.setTextColor(kColorTextDim);
-  drawTruncated(album.title, kPadX, kNpAlbumY, textW);
+  drawTruncated(playback.albumTitle, kPadX, kNpAlbumY, textW);
 
   drawPlayIcon();
   drawProgress();
@@ -273,7 +425,7 @@ void Ui::drawPlayIcon() {
 }
 
 void Ui::drawProgress() {
-  const Track& track = kLibrary[playback.album].tracks[playback.track];
+  const Track& track = playback.tracks[playback.track];
   const uint32_t totalMs = track.durationSec * 1000UL;
   const int16_t barW = kScreenW - 2 * kPadX;
   const int16_t fillW = totalMs ? (int64_t)barW * playback.posMs / totalMs : 0;

@@ -4,6 +4,8 @@
 
 #include <LovyanGFX.hpp>
 
+#include "Library.h"
+#include "NavidromeClient.h"
 #include "Playback.h"
 #include "UiState.h"
 
@@ -23,23 +25,31 @@ struct Marquee {
 class Ui {
 public:
   explicit Ui(Display& lcd);
-  void begin();  // draw the initial screen
+  void begin();  // connect and draw the first screen (blocks during boot)
   void handleKey(char key);
   void update();  // call every loop(): advances playback, repaints what changed
 
 private:
-  // Album list and track list share the same list logic, picked by state.screen
-  uint8_t listCount() const;
-  uint8_t& listSel();
+  // Artist, album and track lists share the same list logic, picked by state.screen
+  uint16_t listCount() const;
+  uint16_t listSel() const;
+  void setListSel(uint16_t sel);
   void moveSelection(int8_t delta);
+  void boot();  // WiFi connect, then the first list; on failure shows the error with retry
+  void showStatus(const char* message, bool retry);
   void showList(Screen screen);  // switch to a list screen, keeping its selection in view
   void showNowPlaying();
-  void startTrack(uint8_t album, uint8_t track);
+  void openArtist();  // album list of the selected artist; fetches unless already loaded
+  void openAlbum();   // track list of the selected album; always fetches
+  bool listFailed() const;  // the current list's load failed and shows "d: retry"
+  void drawListMessage(const char* message, bool retry);  // centered in the list area
+  void loadAlbum();  // copy the browsed album (lib.tracks) into playback
+  void startTrack(uint8_t track);  // play a track of the copied album from 0:00
   void skipTrack(int8_t delta);  // n / b: stays within the album
 
   void drawHeader(const char* title);
   void drawList();
-  void drawRow(uint8_t index);
+  void drawRow(uint16_t index);
   void drawNowPlaying();
   void drawPlayIcon();
   void drawProgress();
@@ -53,6 +63,10 @@ private:
   Display& lcd;
   UiState state;
   Playback playback;
+  NavidromeClient client;
+  FetchResult loadError = FetchResult::Ok;  // why the failed list load failed
+  Library lib;
+  Screen npReturn = Screen::TrackList;  // where `a` on Now Playing goes back to
   lgfx::LGFX_Sprite progressStrip;  // progress bar + times, pushed as one strip
   uint32_t drawnSec = 0;            // elapsed second currently on screen
   lgfx::LGFX_Sprite marqueeStrip;   // one title line, pushed as one strip
