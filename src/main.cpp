@@ -32,4 +32,5 @@ void setup() {
 void loop() {
   // Non-blocking: one char per key, no Enter needed
   while (Serial.available()) ui.handleKey(Serial.read());
+  ui.update();
 }

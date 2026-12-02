@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+#include <LovyanGFX.hpp>
+
 #include "Playback.h"
 #include "UiState.h"
 
@@ -12,6 +14,7 @@ public:
   explicit Ui(Display& lcd);
   void begin();  // draw the initial screen
   void handleKey(char key);
+  void update();  // call every loop(): advances playback, repaints what changed
 
 private:
   // Album list and track list share the same list logic, picked by state.screen
@@ -34,4 +37,6 @@ private:
   Display& lcd;
   UiState state;
   Playback playback;
+  lgfx::LGFX_Sprite progressStrip;  // progress bar + times, pushed as one strip
+  uint32_t drawnSec = 0;            // elapsed second currently on screen
 };

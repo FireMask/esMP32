@@ -19,9 +19,25 @@ void formatTime(char* buf, size_t size, uint32_t sec) {
 }
 }  // namespace
 
-Ui::Ui(Display& lcd) : lcd(lcd) {}
+namespace {
+// Now Playing layout (y positions)
+constexpr int16_t kNpTrackNoY = 40;
+constexpr int16_t kNpTitleY = 66;
+constexpr int16_t kNpArtistY = 94;
+constexpr int16_t kNpAlbumY = 118;
+constexpr int16_t kNpIconCy = 190;
+constexpr int16_t kNpIconR = 30;
+constexpr int16_t kNpBarY = 256;
+constexpr int16_t kNpBarH = 6;
+constexpr int16_t kNpTimeY = 268;
+constexpr int16_t kNpStripH = kNpTimeY + 16 - kNpBarY;  // bar + time row
+}  // namespace
+
+Ui::Ui(Display& lcd) : lcd(lcd), progressStrip(&lcd) {}
 
 void Ui::begin() {
+  progressStrip.setColorDepth(16);
+  progressStrip.createSprite(kScreenW, kNpStripH);  // ~9.6 KB, allocated once
   lcd.fillScreen(kColorBg);
   drawList();
 }
@@ -50,9 +66,30 @@ void Ui::handleKey(char key) {
       }
       break;
     case 'p':
-      if (state.screen != Screen::NowPlaying && playback.album >= 0) showNowPlaying();
+      if (state.screen == Screen::NowPlaying) {
+        playback.playing = !playback.playing;  // update() keeps lastTickMs fresh, so no jump on resume
+        drawPlayIcon();
+      } else if (playback.album >= 0) {
+        showNowPlaying();
+      }
       break;
   }
+}
+
+void Ui::update() {
+  if (playback.album < 0) return;
+  const uint32_t now = millis();
+  if (playback.playing) playback.posMs += now - playback.lastTickMs;  // unsigned: overflow-safe
+  playback.lastTickMs = now;
+
+  const uint32_t totalMs = kLibrary[playback.album].tracks[playback.track].durationSec * 1000UL;
+  if (playback.posMs >= totalMs) {
+    // ponytail: stops at track end; auto-advance comes in step 8
+    playback.posMs = totalMs;
+    playback.playing = false;
+    if (state.screen == Screen::NowPlaying) drawPlayIcon();
+  }
+  if (state.screen == Screen::NowPlaying && playback.posMs / 1000 != drawnSec) drawProgress();
 }
 
 void Ui::showList(Screen screen) {
@@ -159,19 +196,6 @@ void Ui::drawRow(uint8_t index) {
   drawTruncated(sub, kPadX, y + 22, textW);
 }
 
-namespace {
-// Now Playing layout (y positions)
-constexpr int16_t kNpTrackNoY = 40;
-constexpr int16_t kNpTitleY = 66;
-constexpr int16_t kNpArtistY = 94;
-constexpr int16_t kNpAlbumY = 118;
-constexpr int16_t kNpIconCy = 190;
-constexpr int16_t kNpIconR = 30;
-constexpr int16_t kNpBarY = 256;
-constexpr int16_t kNpBarH = 6;
-constexpr int16_t kNpTimeY = 268;
-}  // namespace
-
 void Ui::drawNowPlaying() {
   const Album& album = kLibrary[playback.album];
   const Track& track = album.tracks[playback.track];
@@ -220,21 +244,24 @@ void Ui::drawProgress() {
   const Track& track = kLibrary[playback.album].tracks[playback.track];
   const uint32_t totalMs = track.durationSec * 1000UL;
   const int16_t barW = kScreenW - 2 * kPadX;
-  const int16_t fillW = totalMs ? (int32_t)barW * playback.posMs / totalMs : 0;
+  const int16_t fillW = totalMs ? (int64_t)barW * playback.posMs / totalMs : 0;
+  drawnSec = playback.posMs / 1000;
 
-  lcd.fillRect(kPadX, kNpBarY, fillW, kNpBarH, kColorAccent);
-  lcd.fillRect(kPadX + fillW, kNpBarY, barW - fillW, kNpBarH, kColorTrack);
+  // Bar + times are drawn off-screen in a strip sprite, then pushed at once (no flicker)
+  progressStrip.fillScreen(kColorBg);
+  progressStrip.fillRect(kPadX, 0, fillW, kNpBarH, kColorAccent);
+  progressStrip.fillRect(kPadX + fillW, 0, barW - fillW, kNpBarH, kColorTrack);
 
   char elapsed[8], total[8];
-  formatTime(elapsed, sizeof(elapsed), playback.posMs / 1000);
+  formatTime(elapsed, sizeof(elapsed), drawnSec);
   formatTime(total, sizeof(total), track.durationSec);
-  lcd.fillRect(0, kNpTimeY, kScreenW, 16, kColorBg);
-  lcd.setFont(kFontSub);
-  lcd.setTextColor(kColorTextDim);
-  lcd.setTextDatum(textdatum_t::top_left);
-  lcd.drawString(elapsed, kPadX, kNpTimeY);
-  lcd.setTextDatum(textdatum_t::top_right);
-  lcd.drawString(total, kScreenW - kPadX, kNpTimeY);
+  progressStrip.setFont(kFontSub);
+  progressStrip.setTextColor(kColorTextDim);
+  progressStrip.setTextDatum(textdatum_t::top_left);
+  progressStrip.drawString(elapsed, kPadX, kNpTimeY - kNpBarY);
+  progressStrip.setTextDatum(textdatum_t::top_right);
+  progressStrip.drawString(total, kScreenW - kPadX, kNpTimeY - kNpBarY);
+  progressStrip.pushSprite(0, kNpBarY);
 }
 
 void Ui::drawTruncated(const char* text, int16_t x, int16_t y, int16_t maxW) {
