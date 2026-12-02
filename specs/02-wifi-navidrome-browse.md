@@ -57,7 +57,7 @@ constexpr const char* kNavidromeUrl = "https://...";  // base URL, no trailing s
 constexpr const char* kNavidromeUser = "...";
 constexpr const char* kNavidromePass = "...";
 
-// include/Limits.h — fixed capacities, all storage static (no heap)
+// include/StorageLimits.h — fixed capacities, all storage static (no heap)
 constexpr uint16_t kMaxArtists = 300;
 constexpr uint8_t kMaxAlbums = 50;   // per artist
 constexpr uint8_t kMaxTracks = 64;   // per album
@@ -145,7 +145,7 @@ struct Playback {
 
 Conventions:
 
-- All storage is static (globals or class members), sized by `Limits.h`. RAM: `Library` ~41 KB, plus the `Playback` copy ~9 KB.
+- All storage is static (globals or class members), sized by `StorageLimits.h`. RAM: `Library` ~41 KB, plus the `Playback` copy ~9 KB.
 - Subsonic request params: `u`, `t`, `s` (salt: 8 random hex chars from `esp_random()`), `v=1.16.1`, `c=esMP32`, `f=json`.
 - `Auth` = Subsonic error code 40 (wrong username or password). `Network` = WiFi up but the request failed or timed out (10 s). `BadResponse` = HTTP not 200, or JSON that won't parse or is missing fields.
 - Over a cap: keep the first N and log `log_w` with the dropped count.
@@ -167,11 +167,11 @@ Conventions:
    - Add `include/Ascii.h` and `src/Ascii.cpp`, plus a boot self-check over fixed samples (`"Café"`, `"Niño"`, `"Björk"`, an emoji). Serial prints `toAscii ok` or the first failing input.
    - Manual test: `toAscii ok` at boot.
 4. **HTTPS and token auth.**
-   - Embed the Mozilla CA bundle in the build and add `NavidromeClient` with a request helper (URL, salt, token, 10 s timeout).
+   - Use the Mozilla CA bundle already compiled into the core (`useBuiltinCACertBundle()`, `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL`) and add `NavidromeClient` with a request helper (URL, salt, token, 10 s timeout).
    - `fetchArtists` sends `getArtists` and maps the reply to `FetchResult` without parsing artists yet. It's called at boot after WiFi and the result is logged.
    - Manual test: Serial shows `Ok`. With a wrong password in `secrets.h` it shows `Auth`.
 5. **Parse artists into `Library`.**
-   - Add `Limits.h`, `Artist.h` and `Library.h`. `fetchArtists` fills `lib.artists` through an ArduinoJson filter and `toAscii`, applying the cap.
+   - Add `StorageLimits.h`, `Artist.h` and `Library.h`. `fetchArtists` fills `lib.artists` through an ArduinoJson filter and `toAscii`, applying the cap.
    - Manual test: Serial prints the artist count and the first 10 names, with no `?` for common accented letters.
 6. **Artist list screen.**
    - Boot goes WiFi → "Loading artists..." → artist list. Rows show the name and "N albums" underneath.
@@ -209,7 +209,7 @@ Each step builds and flashes on its own.
 - [ ] A wrong WiFi SSID shows "No WiFi", `d: retry`. After fixing and reflashing, boot reaches the artist list.
 - [ ] A wrong Navidrome password shows "Auth failed", `d: retry`.
 - [ ] With the access point off, opening an album shows "No WiFi", `d: retry`, and simulated playback keeps advancing. Switching it back on and pressing `d` loads the album.
-- [ ] Serial logs no TLS certificate error, and the connection fails if the CA bundle is removed (validation is real, not skipped).
+- [ ] Serial logs no TLS certificate error, and the connection fails if `useBuiltinCACertBundle()` is removed (validation is real, not skipped).
 - [ ] Free heap reported over Serial after the artist list loads is at least 150 KB.
 - [ ] `FakeLibrary.h` / `FakeLibrary.cpp` no longer exist.
 
@@ -217,7 +217,7 @@ Each step builds and flashes on its own.
 
 - **Yes:** Credentials in a gitignored `include/secrets.h`. Smallest option, matches `docs/conventions.md`, keeps the server URL out of a public repo.
 - **No:** Runtime credential entry (Serial, captive portal, NVS). More code and UI. Own spec if needed.
-- **Yes:** HTTPS validated with the Mozilla CA bundle from the Arduino core. Cloudflare rotates certificate authorities, and the bundle covers all of them. ~64 KB flash, no RAM cost.
+- **Yes:** HTTPS validated with the Mozilla CA bundle already compiled into the Arduino core. Cloudflare rotates certificate authorities, and the bundle covers all of them. ~64 KB flash, no RAM cost.
 - **No:** Pinned root certificates. Break silently when Cloudflare changes authority.
 - **No:** `setInsecure()`. Encrypted but unauthenticated: a man-in-the-middle could capture the auth token.
 - **Yes:** Subsonic token auth (`md5(password + salt)`, fresh salt per request). The password never travels, and MD5 is built into the ESP32 crypto library.
@@ -243,7 +243,7 @@ Each step builds and flashes on its own.
 | --- | --- |
 | TLS handshake needs ~45 KB heap while a request runs | ~420 KB free after SPEC 01, and the `Library` is ~50 KB static. The acceptance criteria require ≥ 150 KB free after loading. |
 | `getArtists` JSON is larger than RAM | Parse straight from the HTTP stream with an ArduinoJson filter. The full body is never held in memory. |
-| Embedding the CA bundle in pioarduino is fiddly (build flags, file paths) | Step 4 isolates it. If the core's bundle can't be embedded, fall back to the core's built-in IDF bundle option and record that in the spec. |
+| Embedding the CA bundle in pioarduino is fiddly (build flags, file paths) | Resolved in step 4: the core's precompiled libs already include the full Mozilla bundle, so nothing is embedded. |
 | Blocking fetch freezes the UI for 1–2 s (no marquee, no key handling) | "Loading..." is shown first. Keys typed meanwhile stay in the Serial buffer. Playback catches up through `millis()` deltas. |
 | Cloudflare may later enable bot protection and block the device | Shows as `BadResponse` (HTTP 403) with the status logged. Would need a Cloudflare rule or Access service token, in its own spec. |
 | Navidrome id format changes (longer than 39 chars) | `kIdLen` is 40. An over-long id is logged and the item skipped instead of cut short. |

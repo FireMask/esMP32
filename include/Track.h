@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-#include "Limits.h"
+#include "StorageLimits.h"
 
 struct Track {
   char id[kIdLen];        // kept for the streaming spec

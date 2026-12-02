@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-#include "Limits.h"
+#include "StorageLimits.h"
 #include "Track.h"
 
 // Owns a copy of the playing album, so browsing elsewhere never disturbs it

@@ -57,6 +57,9 @@ void Ui::boot() {
     return;
   }
   state.failed = LoadKind::None;
+  showStatus("Loading artists...", false);
+  // ponytail: result only logged for now; step 6 shows errors and the artist list
+  log_i("getArtists: %s", fetchResultName(client.fetchArtists()));
   showList(Screen::AlbumList);
 }
 

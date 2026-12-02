@@ -4,6 +4,7 @@
 
 #include <LovyanGFX.hpp>
 
+#include "NavidromeClient.h"
 #include "Playback.h"
 #include "UiState.h"
 
@@ -56,6 +57,7 @@ private:
   Display& lcd;
   UiState state;
   Playback playback;
+  NavidromeClient client;
   Screen npReturn = Screen::TrackList;  // where `a` on Now Playing goes back to
   lgfx::LGFX_Sprite progressStrip;  // progress bar + times, pushed as one strip
   uint32_t drawnSec = 0;            // elapsed second currently on screen
