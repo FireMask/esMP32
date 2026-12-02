@@ -11,6 +11,9 @@ public:
   FetchResult fetchArtists(Library& lib);                  // getArtists: fills lib.artists
   FetchResult fetchAlbums(Library& lib, uint16_t artist);  // getArtist: fills lib.albums
   FetchResult fetchTracks(Library& lib, uint8_t album);    // getAlbum: fills lib.tracks
+  // Builds https://<server>/rest/stream.view?<auth>&id=..&format=mp3&maxBitRate=192 into out;
+  // fresh salt per call. Logs it with token and salt masked. False if it doesn't fit.
+  bool streamUrl(const char* trackId, char* out, size_t outLen);
 
 private:
   // GET /rest/<endpoint>?<auth>&<query>, parsed through filter into doc. Ok only when the

@@ -9,11 +9,13 @@
 #include <string.h>
 
 #include "Ascii.h"
+#include "AudioConfig.h"
 #include "secrets.h"
 
 namespace {
 
 constexpr uint32_t kTimeoutMs = 10000;
+constexpr size_t kUrlLen = 320;
 constexpr int kSubsonicWrongCredentials = 40;
 
 // Subsonic token auth: s = random salt, t = md5(password + salt) as lowercase hex
@@ -28,7 +30,31 @@ void makeAuth(char* salt, char* token) {
   md5.getChars(token);
 }
 
+// https://<server>/rest/<endpoint>?<auth>&<query>; false if it doesn't fit in out
+bool buildUrl(const char* endpoint, const char* query, char* out, size_t outLen) {
+  char salt[9], token[33];
+  makeAuth(salt, token);
+  // ponytail: user is not URL-encoded; fine for plain usernames, encode if it ever has & or spaces
+  const int n = snprintf(out, outLen, "%s/rest/%s?u=%s&t=%s&s=%s&v=1.16.1&c=esMP32&f=json%s%s",
+                         kNavidromeUrl, endpoint, kNavidromeUser, token, salt,
+                         *query ? "&" : "", query);
+  if (n < 0 || (size_t)n >= outLen) {
+    log_e("%s: URL too long", endpoint);
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
+
+bool NavidromeClient::streamUrl(const char* trackId, char* out, size_t outLen) {
+  char query[48 + kIdLen];
+  snprintf(query, sizeof(query), "id=%s&format=mp3&maxBitRate=%u", trackId, kStreamMaxBitRate);
+  if (!buildUrl("stream.view", query, out, outLen)) return false;
+  log_i("stream URL: %s/rest/stream.view?u=%s&t=***&s=***&%s", kNavidromeUrl, kNavidromeUser,
+        query);  // token and salt never logged
+  return true;
+}
 
 FetchResult NavidromeClient::fetchArtists(Library& lib) {
   JsonDocument filter;
@@ -147,12 +173,8 @@ FetchResult NavidromeClient::get(const char* endpoint, const char* query, JsonDo
                                  JsonDocument& doc) {
   if (WiFi.status() != WL_CONNECTED) return FetchResult::NoWifi;
 
-  char salt[9], token[33];
-  makeAuth(salt, token);
-  char url[320];
-  // ponytail: user is not URL-encoded; fine for plain usernames, encode if it ever has & or spaces
-  snprintf(url, sizeof(url), "%s/rest/%s?u=%s&t=%s&s=%s&v=1.16.1&c=esMP32&f=json%s%s",
-           kNavidromeUrl, endpoint, kNavidromeUser, token, salt, *query ? "&" : "", query);
+  char url[kUrlLen];
+  if (!buildUrl(endpoint, query, url, sizeof(url))) return FetchResult::Network;
 
   NetworkClientSecure tls;
   tls.useBuiltinCACertBundle();  // Mozilla root CAs compiled into the core: real validation
