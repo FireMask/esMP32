@@ -1,11 +1,13 @@
 #include <Arduino.h>
 
 #include "Ascii.h"
+#include "AudioPlayer.h"
 #include "Display.h"
 #include "Ui.h"
 
 Display lcd;
 Ui ui(lcd);
+AudioPlayer player;
 
 void setup() {
   Serial.begin(115200);
@@ -14,6 +16,7 @@ void setup() {
   lcd.init();
   lcd.setBrightness(200);
   ui.begin();
+  player.begin();
   log_i("Free heap: %u bytes", ESP.getFreeHeap());
 }
 
