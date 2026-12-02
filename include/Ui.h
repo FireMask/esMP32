@@ -24,6 +24,7 @@ private:
   void showList(Screen screen);  // switch to a list screen, keeping its selection in view
   void showNowPlaying();
   void startTrack(uint8_t album, uint8_t track);
+  void skipTrack(int8_t delta);  // n / b: stays within the album
 
   void drawHeader(const char* title);
   void drawList();

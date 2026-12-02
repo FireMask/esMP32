@@ -73,7 +73,19 @@ void Ui::handleKey(char key) {
         showNowPlaying();
       }
       break;
+    case 'n': skipTrack(1); break;
+    case 'b': skipTrack(-1); break;
   }
+}
+
+void Ui::skipTrack(int8_t delta) {
+  if (playback.album < 0) return;
+  const int16_t next = playback.track + delta;
+  if (next < 0 || next >= kLibrary[playback.album].trackCount) return;  // no wrap-around
+  const bool wasPlaying = playback.playing;
+  startTrack(playback.album, next);
+  playback.playing = wasPlaying;  // skipping keeps play/pause as it was
+  if (state.screen == Screen::NowPlaying) drawNowPlaying();
 }
 
 void Ui::update() {
@@ -84,10 +96,15 @@ void Ui::update() {
 
   const uint32_t totalMs = kLibrary[playback.album].tracks[playback.track].durationSec * 1000UL;
   if (playback.posMs >= totalMs) {
-    // ponytail: stops at track end; auto-advance comes in step 8
-    playback.posMs = totalMs;
-    playback.playing = false;
-    if (state.screen == Screen::NowPlaying) drawPlayIcon();
+    if (playback.track + 1 < kLibrary[playback.album].trackCount) {
+      startTrack(playback.album, playback.track + 1);  // auto-advance
+      if (state.screen == Screen::NowPlaying) drawNowPlaying();
+    } else {
+      // End of album: stop paused at the end of the last track
+      playback.posMs = totalMs;
+      playback.playing = false;
+      if (state.screen == Screen::NowPlaying) drawPlayIcon();
+    }
   }
   if (state.screen == Screen::NowPlaying && playback.posMs / 1000 != drawnSec) drawProgress();
 }
