@@ -10,3 +10,8 @@ constexpr int8_t kPinLcdDc = 15;
 constexpr int8_t kPinLcdCs = 14;
 constexpr int8_t kPinLcdRst = 21;
 constexpr int8_t kPinLcdBl = 22;
+
+// GY-PCM5102A I2S DAC (header pins; not strapping/USB, no conflict with LCD/SD/LED)
+constexpr int8_t kPinI2sBck = 1;
+constexpr int8_t kPinI2sLck = 2;
+constexpr int8_t kPinI2sDin = 3;
