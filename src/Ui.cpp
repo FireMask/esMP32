@@ -1,5 +1,6 @@
 #include "Ui.h"
 
+#include <Arduino.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -31,22 +32,50 @@ void Ui::handleKey(char key) {
     case 's': moveSelection(1); break;
     case 'd':
       if (state.screen == Screen::AlbumList) {
-        state.screen = Screen::TrackList;
         state.trackSel = 0;
-        state.listTop = 0;
-        drawList();
+        showList(Screen::TrackList);
+      } else if (state.screen == Screen::TrackList) {
+        startTrack(state.albumSel, state.trackSel);
+        showNowPlaying();
       }
       break;
     case 'a':
       if (state.screen == Screen::TrackList) {
-        state.screen = Screen::AlbumList;
-        // listTop is shared, so restore a scroll offset that keeps the album in view
-        const int16_t maxTop = kLibraryCount > kVisibleRows ? kLibraryCount - kVisibleRows : 0;
-        state.listTop = state.albumSel < maxTop ? state.albumSel : maxTop;
-        drawList();
+        showList(Screen::AlbumList);
+      } else if (state.screen == Screen::NowPlaying) {
+        // Back to the playing album's track list; playback continues
+        state.albumSel = playback.album;
+        state.trackSel = playback.track;
+        showList(Screen::TrackList);
       }
       break;
+    case 'p':
+      if (state.screen != Screen::NowPlaying && playback.album >= 0) showNowPlaying();
+      break;
   }
+}
+
+void Ui::showList(Screen screen) {
+  state.screen = screen;
+  // listTop is shared by both lists, so pick an offset that keeps the selection in view
+  const uint8_t count = listCount();
+  const uint8_t maxTop = count > kVisibleRows ? count - kVisibleRows : 0;
+  const uint8_t sel = listSel();
+  state.listTop = sel < maxTop ? sel : maxTop;
+  drawList();
+}
+
+void Ui::showNowPlaying() {
+  state.screen = Screen::NowPlaying;
+  drawNowPlaying();
+}
+
+void Ui::startTrack(uint8_t album, uint8_t track) {
+  playback.album = album;
+  playback.track = track;
+  playback.playing = true;
+  playback.posMs = 0;
+  playback.lastTickMs = millis();
 }
 
 uint8_t Ui::listCount() const {
@@ -128,6 +157,84 @@ void Ui::drawRow(uint8_t index) {
   lcd.setFont(kFontSub);
   lcd.setTextColor(selected ? kColorText : kColorTextDim);
   drawTruncated(sub, kPadX, y + 22, textW);
+}
+
+namespace {
+// Now Playing layout (y positions)
+constexpr int16_t kNpTrackNoY = 40;
+constexpr int16_t kNpTitleY = 66;
+constexpr int16_t kNpArtistY = 94;
+constexpr int16_t kNpAlbumY = 118;
+constexpr int16_t kNpIconCy = 190;
+constexpr int16_t kNpIconR = 30;
+constexpr int16_t kNpBarY = 256;
+constexpr int16_t kNpBarH = 6;
+constexpr int16_t kNpTimeY = 268;
+}  // namespace
+
+void Ui::drawNowPlaying() {
+  const Album& album = kLibrary[playback.album];
+  const Track& track = album.tracks[playback.track];
+  const int16_t textW = kScreenW - 2 * kPadX;
+
+  drawHeader("Now Playing");
+  lcd.fillRect(0, kHeaderH, kScreenW, kScreenH - kHeaderH, kColorBg);
+  lcd.setTextDatum(textdatum_t::top_left);
+
+  char buf[24];
+  snprintf(buf, sizeof(buf), "Track %u/%u", playback.track + 1, album.trackCount);
+  lcd.setFont(kFontSub);
+  lcd.setTextColor(kColorTextDim);
+  lcd.drawString(buf, kPadX, kNpTrackNoY);
+
+  lcd.setFont(kFontHeader);
+  lcd.setTextColor(kColorText);
+  drawTruncated(track.title, kPadX, kNpTitleY, textW);
+
+  lcd.setFont(kFontTitle);
+  drawTruncated(album.artist, kPadX, kNpArtistY, textW);
+
+  lcd.setFont(kFontSub);
+  lcd.setTextColor(kColorTextDim);
+  drawTruncated(album.title, kPadX, kNpAlbumY, textW);
+
+  drawPlayIcon();
+  drawProgress();
+}
+
+void Ui::drawPlayIcon() {
+  const int16_t cx = kScreenW / 2;
+  const int16_t cy = kNpIconCy;
+  lcd.fillCircle(cx, cy, kNpIconR, kColorAccent);
+  if (playback.playing) {
+    // Pause: two bars
+    lcd.fillRect(cx - 10, cy - 12, 7, 24, kColorText);
+    lcd.fillRect(cx + 3, cy - 12, 7, 24, kColorText);
+  } else {
+    // Play: triangle, nudged right so it looks centered
+    lcd.fillTriangle(cx - 8, cy - 14, cx - 8, cy + 14, cx + 14, cy, kColorText);
+  }
+}
+
+void Ui::drawProgress() {
+  const Track& track = kLibrary[playback.album].tracks[playback.track];
+  const uint32_t totalMs = track.durationSec * 1000UL;
+  const int16_t barW = kScreenW - 2 * kPadX;
+  const int16_t fillW = totalMs ? (int32_t)barW * playback.posMs / totalMs : 0;
+
+  lcd.fillRect(kPadX, kNpBarY, fillW, kNpBarH, kColorAccent);
+  lcd.fillRect(kPadX + fillW, kNpBarY, barW - fillW, kNpBarH, kColorTrack);
+
+  char elapsed[8], total[8];
+  formatTime(elapsed, sizeof(elapsed), playback.posMs / 1000);
+  formatTime(total, sizeof(total), track.durationSec);
+  lcd.fillRect(0, kNpTimeY, kScreenW, 16, kColorBg);
+  lcd.setFont(kFontSub);
+  lcd.setTextColor(kColorTextDim);
+  lcd.setTextDatum(textdatum_t::top_left);
+  lcd.drawString(elapsed, kPadX, kNpTimeY);
+  lcd.setTextDatum(textdatum_t::top_right);
+  lcd.drawString(total, kScreenW - kPadX, kNpTimeY);
 }
 
 void Ui::drawTruncated(const char* text, int16_t x, int16_t y, int16_t maxW) {
