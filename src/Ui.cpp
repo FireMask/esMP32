@@ -59,7 +59,12 @@ void Ui::boot() {
   state.failed = LoadKind::None;
   showStatus("Loading artists...", false);
   // ponytail: result only logged for now; step 6 shows errors and the artist list
-  log_i("getArtists: %s", fetchResultName(client.fetchArtists()));
+  log_i("getArtists: %s", fetchResultName(client.fetchArtists(lib)));
+  // Temporary boot dump, removed in step 8
+  log_i("Artists: %u", lib.artistCount);
+  for (uint16_t i = 0; i < lib.artistCount && i < 10; i++) {
+    log_i("  %s (%u albums)", lib.artists[i].name, lib.artists[i].albumCount);
+  }
   showList(Screen::AlbumList);
 }
 

@@ -3,11 +3,12 @@
 #include <ArduinoJson.h>
 
 #include "FetchResult.h"
+#include "Library.h"
 
 // HTTPS + Subsonic token auth against the server in secrets.h; each call blocks until done
 class NavidromeClient {
 public:
-  FetchResult fetchArtists();  // getArtists
+  FetchResult fetchArtists(Library& lib);  // getArtists: fills lib.artists
 
 private:
   // GET /rest/<endpoint>?<auth>&<query>, parsed through filter into doc. Ok only when the

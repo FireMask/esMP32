@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "Ascii.h"
 #include "secrets.h"
 
 namespace {
@@ -29,12 +30,41 @@ void makeAuth(char* salt, char* token) {
 
 }  // namespace
 
-FetchResult NavidromeClient::fetchArtists() {
+FetchResult NavidromeClient::fetchArtists(Library& lib) {
   JsonDocument filter;
   filter["subsonic-response"]["status"] = true;
   filter["subsonic-response"]["error"]["code"] = true;
+  JsonObject f = filter["subsonic-response"]["artists"]["index"][0]["artist"].add<JsonObject>();
+  f["id"] = true;
+  f["name"] = true;
+  f["albumCount"] = true;
+
   JsonDocument doc;
-  return get("getArtists", "", filter, doc);
+  const FetchResult result = get("getArtists", "", filter, doc);
+  if (result != FetchResult::Ok) return result;
+
+  // Artists come grouped by index letter, already sorted A-Z by Navidrome
+  lib.artistCount = 0;
+  uint16_t dropped = 0;
+  for (JsonObject index : doc["subsonic-response"]["artists"]["index"].as<JsonArray>()) {
+    for (JsonObject a : index["artist"].as<JsonArray>()) {
+      const char* id = a["id"] | "";
+      if (!*id || strlen(id) >= kIdLen) {
+        log_w("getArtists: skipping artist with bad id \"%s\"", id);
+        continue;
+      }
+      if (lib.artistCount >= kMaxArtists) {
+        dropped++;
+        continue;
+      }
+      Artist& artist = lib.artists[lib.artistCount++];
+      strlcpy(artist.id, id, sizeof(artist.id));
+      toAscii(a["name"] | "", artist.name, sizeof(artist.name));
+      artist.albumCount = a["albumCount"] | 0;
+    }
+  }
+  if (dropped) log_w("getArtists: cap %u reached, dropped %u", kMaxArtists, dropped);
+  return FetchResult::Ok;
 }
 
 FetchResult NavidromeClient::get(const char* endpoint, const char* query, JsonDocument& filter,
