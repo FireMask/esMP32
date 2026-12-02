@@ -30,14 +30,21 @@ constexpr int16_t kNpIconR = 30;
 constexpr int16_t kNpBarY = 256;
 constexpr int16_t kNpBarH = 6;
 constexpr int16_t kNpTimeY = 268;
+// Title line height for the 9pt fonts: tall enough for descenders, short of the line below
+constexpr int16_t kMarqueeH = 19;
+constexpr int16_t kMarqueeGap = 40;          // px between the end of the text and its repeat
+constexpr uint32_t kMarqueeStepMs = 25;      // calibration knob: 1px per step = 40 px/s
+constexpr uint32_t kMarqueePauseMs = 1500;   // hold at the start of each loop so it's readable
 constexpr int16_t kNpStripH = kNpTimeY + 16 - kNpBarY;  // bar + time row
 }  // namespace
 
-Ui::Ui(Display& lcd) : lcd(lcd), progressStrip(&lcd) {}
+Ui::Ui(Display& lcd) : lcd(lcd), progressStrip(&lcd), marqueeStrip(&lcd) {}
 
 void Ui::begin() {
   progressStrip.setColorDepth(16);
   progressStrip.createSprite(kScreenW, kNpStripH);  // ~9.6 KB, allocated once
+  marqueeStrip.setColorDepth(16);
+  marqueeStrip.createSprite(kScreenW - 2 * kPadX, kMarqueeH);  // ~6 KB, allocated once
   lcd.fillScreen(kColorBg);
   drawList();
 }
@@ -89,8 +96,14 @@ void Ui::skipTrack(int8_t delta) {
 }
 
 void Ui::update() {
-  if (playback.album < 0) return;
   const uint32_t now = millis();
+  if (marquee.text && (int32_t)(now - marquee.nextStepMs) >= 0) {
+    marquee.offset = (marquee.offset + 1) % (marquee.textW + kMarqueeGap);
+    marquee.nextStepMs = now + (marquee.offset == 0 ? kMarqueePauseMs : kMarqueeStepMs);
+    drawMarquee();
+  }
+
+  if (playback.album < 0) return;
   if (playback.playing) playback.posMs += now - playback.lastTickMs;  // unsigned: overflow-safe
   playback.lastTickMs = now;
 
@@ -207,6 +220,7 @@ void Ui::drawRow(uint8_t index) {
   lcd.setFont(kFontTitle);
   lcd.setTextColor(kColorText);
   drawTruncated(title, kPadX, y + 3, textW);
+  if (selected) startMarquee(title, kFontTitle, y + 3, kColorText, kColorAccent);
 
   lcd.setFont(kFontSub);
   lcd.setTextColor(selected ? kColorText : kColorTextDim);
@@ -231,6 +245,7 @@ void Ui::drawNowPlaying() {
   lcd.setFont(kFontHeader);
   lcd.setTextColor(kColorText);
   drawTruncated(track.title, kPadX, kNpTitleY, textW);
+  startMarquee(track.title, kFontHeader, kNpTitleY, kColorText, kColorBg);
 
   lcd.setFont(kFontTitle);
   drawTruncated(album.artist, kPadX, kNpArtistY, textW);
@@ -279,6 +294,28 @@ void Ui::drawProgress() {
   progressStrip.setTextDatum(textdatum_t::top_right);
   progressStrip.drawString(total, kScreenW - kPadX, kNpTimeY - kNpBarY);
   progressStrip.pushSprite(0, kNpBarY);
+}
+
+void Ui::startMarquee(const char* text, const lgfx::IFont* font, int16_t y, uint16_t fg,
+                      uint16_t bg) {
+  marqueeStrip.setFont(font);
+  const int16_t textW = marqueeStrip.textWidth(text);
+  if (textW <= marqueeStrip.width()) {
+    marquee.text = nullptr;  // fits: stays still, already drawn by the caller
+    return;
+  }
+  marquee = {text, y, textW, 0, fg, bg, millis() + kMarqueePauseMs};
+  drawMarquee();  // replaces the truncated text the caller drew
+}
+
+void Ui::drawMarquee() {
+  marqueeStrip.fillScreen(marquee.bg);
+  marqueeStrip.setTextColor(marquee.fg);
+  marqueeStrip.setTextDatum(textdatum_t::top_left);
+  // Second copy trails the first, so the text loops seamlessly
+  marqueeStrip.drawString(marquee.text, -marquee.offset, 0);
+  marqueeStrip.drawString(marquee.text, -marquee.offset + marquee.textW + kMarqueeGap, 0);
+  marqueeStrip.pushSprite(kPadX, marquee.y);
 }
 
 void Ui::drawTruncated(const char* text, int16_t x, int16_t y, int16_t maxW) {

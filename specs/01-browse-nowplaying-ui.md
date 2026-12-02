@@ -1,6 +1,6 @@
 # SPEC 01 — Browse and Now Playing UI with fake library
 
-> **Status:** Approved
+> **Status:** Implemented
 > **Depends on:** none
 > **Date:** 2026-12-01
 > **Objective:** A portrait LovyanGFX UI on the ST7789 that browses a hardcoded album → track library and shows a Now Playing screen with simulated playback, driven by Serial keystrokes.
@@ -9,8 +9,8 @@
 
 **In:**
 
-- Move the `LGFX` display class from `src/main.cpp` to `src/display.h`.
-- Hardcoded library in `src/fake_library.h`: 10 albums (more than the 7 visible rows, so the album list scrolls), 3–8 tracks each, with title, artist and duration.
+- Move the display class from `src/main.cpp` to `include/Display.h` (renamed `Display`), with pins in `include/pins.h`.
+- Hardcoded library in `include/FakeLibrary.h` / `src/FakeLibrary.cpp`: 10 albums (more than the 7 visible rows, so the album list scrolls), 3–8 tracks each, with title, artist and duration.
 - Album list screen: scrollable list with the selected row highlighted in teal.
 - Track list screen: the tracks of the selected album, scrollable, selected row highlighted.
 - Now Playing screen: title, artist, album, track N/M, progress bar, elapsed/total time, play/pause icon.
@@ -42,7 +42,7 @@
 ## Data model
 
 ```cpp
-// src/fake_library.h — stored in flash, no heap allocation
+// include/Track.h, include/Album.h — stored in flash, no heap allocation
 struct Track {
   const char* title;
   uint16_t durationSec;
@@ -55,10 +55,11 @@ struct Album {
   uint8_t trackCount;
 };
 
-extern const Album LIBRARY[];
-extern const uint8_t LIBRARY_COUNT;  // 10
+// include/FakeLibrary.h (data in src/FakeLibrary.cpp)
+extern const Album kLibrary[];
+extern const uint8_t kLibraryCount;  // 10
 
-// src/ui.h — runtime UI state
+// include/Screen.h, include/UiState.h, include/Playback.h — runtime UI state
 enum class Screen : uint8_t { AlbumList, TrackList, NowPlaying };
 
 struct UiState {
@@ -83,12 +84,13 @@ Conventions:
 - Screen coordinates: origin top-left, 172 wide × 320 tall.
 - Library text is ASCII only, because the built-in fonts have no accents.
 - Track artist = album artist (no per-track artists in this spec).
+- Code follows `docs/conventions.md`: headers in `include/`, one type per header, PascalCase file names, `k`-prefixed constants.
 
 ## Implementation plan
 
-1. Move the `LGFX` class from `src/main.cpp` to `src/display.h`. `main.cpp` includes it and still fills the screen red. Manual test: flash, the screen shows red.
-2. Create `src/fake_library.h` with the `Track` / `Album` structs and 10 albums of 3–8 ASCII tracks. Make at least one title longer than the screen width and at least one track very short (~0:10) for testing auto-advance. `setup()` prints the library over Serial. Manual test: `pio device monitor` shows every album and track.
-3. Create `src/ui.h` / `src/ui.cpp` with `UiState`, the dark theme colors, and the album list screen (rows, teal highlight, truncation with "..."). Manual test: flash, the album list is visible.
+1. Move the display class from `src/main.cpp` to `include/Display.h` (class `Display`, pins in `include/pins.h`). `main.cpp` includes it and still fills the screen red. Manual test: flash, the screen shows red.
+2. Create `include/Track.h`, `include/Album.h` and `include/FakeLibrary.h` / `src/FakeLibrary.cpp` with the structs and 10 albums of 3–8 ASCII tracks. Make at least one title longer than the screen width and at least one track very short (~0:10) for testing auto-advance. `setup()` prints the library over Serial. Manual test: `pio device monitor` shows every album and track.
+3. Create `include/Ui.h` / `src/Ui.cpp` (class `Ui`) with `UiState`, the dark theme colors (`include/Theme.h`), and the album list screen (rows, teal highlight, truncation with "..."). Manual test: flash, the album list is visible.
 4. Add serial key reading in `main.cpp` and wire `w` / `s` to album list selection with scrolling (`listTop`). Manual test: `w` / `s` move the highlight, and the list scrolls past the visible rows.
 5. Add the track list screen. `d` on an album opens it and `a` returns to the album list. Manual test: navigate into every album and back.
 6. Add `Playback` and the static Now Playing layout (title, artist, album, track N/M, progress bar, times, play/pause icon). `d` on a track loads it and opens Now Playing. `a` returns to the track list. `p` on browse screens jumps to Now Playing. Manual test: select a track, the fields match the library.
@@ -100,22 +102,22 @@ Each step builds and flashes on its own.
 
 ## Acceptance criteria
 
-- [ ] `pio run` builds with no errors.
-- [ ] After boot, the screen shows the album list with the first album highlighted in teal on a black background.
-- [ ] `w` / `s` move the highlight one row, and the list scrolls when the highlight passes the last visible row.
-- [ ] `w` on the first row and `s` on the last row do nothing (no wrap-around).
-- [ ] `d` on an album shows its tracks, and `a` returns to the album list with the same album still highlighted.
-- [ ] `d` on a track opens Now Playing, which shows the correct title, artist, album, track N/M and total time.
-- [ ] Elapsed time increases by 1 second every second while playing, and the progress bar grows to match.
-- [ ] `p` on Now Playing freezes the elapsed time and shows the paused icon. Pressing `p` again resumes from the same position.
-- [ ] `a` on Now Playing returns to the track list, and pressing `p` there returns to Now Playing with the elapsed time still advancing.
-- [ ] `p` on a browse screen does nothing before any track has been loaded.
-- [ ] `n` / `b` change to the next/previous track, and the Now Playing fields update.
-- [ ] A track that reaches its end auto-advances to the next track. After the last track of the album, playback stops in the paused state.
-- [ ] A title wider than 172px scrolls horizontally on the selected row and on Now Playing. A title that fits does not move.
-- [ ] Non-selected overflowing titles end in "...".
-- [ ] No visible full-screen flicker during progress updates or marquee scrolling.
-- [ ] Free heap reported over Serial after boot is at least 150 KB (no full-screen sprite).
+- [x] `pio run` builds with no errors.
+- [x] After boot, the screen shows the album list with the first album highlighted in teal on a black background.
+- [x] `w` / `s` move the highlight one row, and the list scrolls when the highlight passes the last visible row.
+- [x] `w` on the first row and `s` on the last row do nothing (no wrap-around).
+- [x] `d` on an album shows its tracks, and `a` returns to the album list with the same album still highlighted.
+- [x] `d` on a track opens Now Playing, which shows the correct title, artist, album, track N/M and total time.
+- [x] Elapsed time increases by 1 second every second while playing, and the progress bar grows to match.
+- [x] `p` on Now Playing freezes the elapsed time and shows the paused icon. Pressing `p` again resumes from the same position.
+- [x] `a` on Now Playing returns to the track list, and pressing `p` there returns to Now Playing with the elapsed time still advancing.
+- [x] `p` on a browse screen does nothing before any track has been loaded.
+- [x] `n` / `b` change to the next/previous track, and the Now Playing fields update.
+- [x] A track that reaches its end auto-advances to the next track. After the last track of the album, playback stops in the paused state.
+- [x] A title wider than 172px scrolls horizontally on the selected row and on Now Playing. A title that fits does not move.
+- [x] Non-selected overflowing titles end in "...".
+- [x] No visible full-screen flicker during progress updates or marquee scrolling.
+- [x] Free heap reported over Serial after boot is at least 150 KB (no full-screen sprite).
 
 ## Decisions
 
