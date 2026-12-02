@@ -180,11 +180,19 @@ _Filled in during implementation (steps 9–11)._
 
 | Protocol | Mode | Underruns | Min free heap | Avg kbps | TTFA (ms) | Max loop (ms) | Failures |
 |---|---|---|---|---|---|---|---|
-| A idle 10 min | baseline | | | | | | |
-| B browsing | baseline | | | | | | |
-| C pause 60s | baseline | | | | | | |
+| A idle 10 min | baseline | 15 (10:41 played) | 105,188 | 184 | 2235 / 2371 | 1224 | 0 |
+| B browsing | baseline | 1944 in 0:50 | 109,748 | 123 | 2774 | 5226 | 0 |
+| C pause 60s | baseline | 5 (0:46 played, 0 while paused) | 102,816 | 83 (pause included) | 2472 | 1462 | 0 |
 | A idle 10 min | task | | | | | | |
 | B browsing | task | | | | | | |
 | C pause 60s | task | | | | | | |
 
-**Verdict:** _pending_
+Baseline notes (2026-12-02, 192 kbps transcode, RSSI -35 to -68 dBm):
+
+- Network is not the bottleneck: 184 kbps sustained, buffer 99% full the whole time.
+- CPU is: one `mp3.loop()` call keeps decoding for up to ~1.2 s (5.2 s with fetches) without filling the 65 ms DMA, so libmad on the C6 runs barely faster than real time.
+- A: misses the 0-underrun bar (15 in 10:41, ~1.4/min). Heap fine.
+- B: each Navidrome fetch blocks the main loop 2-3 s, so audio stops during browsing (1944 underruns in 50 s). No crash, no reboot, all 10 fetches OK.
+- C: pause freezes position, no underruns while paused, connection survives 60 s, resume OK.
+
+**Verdict:** _pending (task mode, step 10)_
