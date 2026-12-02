@@ -5,6 +5,7 @@
 #include "secrets.h"
 
 bool wifiConnect(uint32_t timeoutMs) {
+  if (WiFi.status() == WL_CONNECTED) return true;
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.disconnect();  // clean state on retry

@@ -30,9 +30,10 @@ public:
   void update();  // call every loop(): advances playback, repaints what changed
 
 private:
-  // Album list and track list share the same list logic, picked by state.screen
-  uint8_t listCount() const;
-  uint8_t& listSel();
+  // Artist, album and track lists share the same list logic, picked by state.screen
+  uint16_t listCount() const;
+  uint16_t listSel() const;
+  void setListSel(uint16_t sel);
   void moveSelection(int8_t delta);
   void boot();  // WiFi connect, then the first list; on failure shows the error with retry
   void showStatus(const char* message, bool retry);
@@ -44,7 +45,7 @@ private:
 
   void drawHeader(const char* title);
   void drawList();
-  void drawRow(uint8_t index);
+  void drawRow(uint16_t index);
   void drawNowPlaying();
   void drawPlayIcon();
   void drawProgress();

@@ -18,6 +18,15 @@ const lgfx::IFont* const kFontSub = &fonts::Font2;
 void formatTime(char* buf, size_t size, uint32_t sec) {
   snprintf(buf, size, "%lu:%02lu", (unsigned long)(sec / 60), (unsigned long)(sec % 60));
 }
+// Short error line for the status screen and list area
+const char* errorMessage(FetchResult r) {
+  switch (r) {
+    case FetchResult::NoWifi: return "No WiFi";
+    case FetchResult::Network: return "Server unreachable";
+    case FetchResult::Auth: return "Auth failed";
+    default: return "Bad response";
+  }
+}
 }  // namespace
 
 namespace {
@@ -50,22 +59,22 @@ void Ui::begin() {
 }
 
 void Ui::boot() {
+  state.failed = LoadKind::Artists;  // boot load: until it succeeds, retry redoes the whole boot
   showStatus("Connecting WiFi...", false);
   if (!wifiConnect(15000)) {
-    state.failed = LoadKind::Artists;  // boot load: retry redoes the whole boot
-    showStatus("No WiFi", true);
+    showStatus(errorMessage(FetchResult::NoWifi), true);
+    return;
+  }
+  showStatus("Loading artists...", false);
+  const FetchResult result = client.fetchArtists(lib);
+  log_i("getArtists: %s, %u artists", fetchResultName(result), lib.artistCount);
+  if (result != FetchResult::Ok) {
+    showStatus(errorMessage(result), true);
     return;
   }
   state.failed = LoadKind::None;
-  showStatus("Loading artists...", false);
-  // ponytail: result only logged for now; step 6 shows errors and the artist list
-  log_i("getArtists: %s", fetchResultName(client.fetchArtists(lib)));
-  // Temporary boot dump, removed in step 8
-  log_i("Artists: %u", lib.artistCount);
-  for (uint16_t i = 0; i < lib.artistCount && i < 10; i++) {
-    log_i("  %s (%u albums)", lib.artists[i].name, lib.artists[i].albumCount);
-  }
-  showList(Screen::AlbumList);
+  state.artistSel = 0;
+  showList(Screen::ArtistList);
 }
 
 void Ui::showStatus(const char* message, bool retry) {
@@ -90,6 +99,10 @@ void Ui::handleKey(char key) {
     case 'd':
       if (state.screen == Screen::Status) {
         if (state.failed == LoadKind::Artists) boot();
+      } else if (state.screen == Screen::ArtistList) {
+        // ponytail: temporary bridge to the fake albums until step 8 loads the real ones
+        state.albumSel = 0;
+        showList(Screen::AlbumList);
       } else if (state.screen == Screen::AlbumList) {
         state.trackSel = 0;
         showList(Screen::TrackList);
@@ -100,7 +113,9 @@ void Ui::handleKey(char key) {
       }
       break;
     case 'a':
-      if (state.screen == Screen::TrackList) {
+      if (state.screen == Screen::AlbumList) {
+        showList(Screen::ArtistList);
+      } else if (state.screen == Screen::TrackList) {
         showList(Screen::AlbumList);
       } else if (state.screen == Screen::NowPlaying) {
         // Back to the list Now Playing was opened from; playback continues
@@ -160,9 +175,9 @@ void Ui::update() {
 void Ui::showList(Screen screen) {
   state.screen = screen;
   // listTop is shared by both lists, so pick an offset that keeps the selection in view
-  const uint8_t count = listCount();
-  const uint8_t maxTop = count > kVisibleRows ? count - kVisibleRows : 0;
-  const uint8_t sel = listSel();
+  const uint16_t count = listCount();
+  const uint16_t maxTop = count > kVisibleRows ? count - kVisibleRows : 0;
+  const uint16_t sel = listSel();
   state.listTop = sel < maxTop ? sel : maxTop;
   drawList();
 }
@@ -188,22 +203,40 @@ void Ui::startTrack(uint8_t track) {
   playback.lastTickMs = millis();
 }
 
-uint8_t Ui::listCount() const {
-  return state.screen == Screen::AlbumList ? kLibraryCount : kLibrary[state.albumSel].trackCount;
+uint16_t Ui::listCount() const {
+  switch (state.screen) {
+    case Screen::ArtistList: return lib.artistCount;
+    case Screen::AlbumList: return kLibraryCount;
+    case Screen::TrackList: return kLibrary[state.albumSel].trackCount;
+    default: return 0;
+  }
 }
 
-uint8_t& Ui::listSel() {
-  return state.screen == Screen::AlbumList ? state.albumSel : state.trackSel;
+uint16_t Ui::listSel() const {
+  switch (state.screen) {
+    case Screen::ArtistList: return state.artistSel;
+    case Screen::AlbumList: return state.albumSel;
+    case Screen::TrackList: return state.trackSel;
+    default: return 0;
+  }
+}
+
+void Ui::setListSel(uint16_t sel) {
+  switch (state.screen) {
+    case Screen::ArtistList: state.artistSel = sel; break;
+    case Screen::AlbumList: state.albumSel = sel; break;
+    case Screen::TrackList: state.trackSel = sel; break;
+    default: break;
+  }
 }
 
 void Ui::moveSelection(int8_t delta) {
   if (state.screen == Screen::NowPlaying || state.screen == Screen::Status) return;
-  uint8_t& sel = listSel();
-  const int16_t next = sel + delta;
+  const uint16_t prev = listSel();
+  const int32_t next = prev + delta;
   if (next < 0 || next >= listCount()) return;  // no wrap-around
 
-  const uint8_t prev = sel;
-  sel = next;
+  setListSel(next);
   if (next < state.listTop) {
     state.listTop = next;
   } else if (next >= state.listTop + kVisibleRows) {
@@ -227,21 +260,30 @@ void Ui::drawHeader(const char* title) {
 }
 
 void Ui::drawList() {
-  drawHeader(state.screen == Screen::AlbumList ? "Albums" : kLibrary[state.albumSel].title);
+  const char* header = state.screen == Screen::ArtistList  ? "Artists"
+                       : state.screen == Screen::AlbumList ? "Albums"
+                                                           : kLibrary[state.albumSel].title;
+  drawHeader(header);
   // Each row paints its own background, so only the area below the last row is cleared (no flicker)
-  const uint8_t count = listCount();
-  uint8_t i = state.listTop;
+  const uint16_t count = listCount();
+  uint16_t i = state.listTop;
   for (; i < count && i < state.listTop + kVisibleRows; i++) drawRow(i);
   const int16_t bottom = kListTop + (i - state.listTop) * kRowH;
   lcd.fillRect(0, bottom, kScreenW, kScreenH - bottom, kColorBg);
 }
 
-void Ui::drawRow(uint8_t index) {
+void Ui::drawRow(uint16_t index) {
   const Album& album = kLibrary[state.albumSel];
   const char* title;
   const char* sub;
   char subBuf[24];
-  if (state.screen == Screen::AlbumList) {
+  if (state.screen == Screen::ArtistList) {
+    const Artist& artist = lib.artists[index];
+    snprintf(subBuf, sizeof(subBuf), "%u album%s", artist.albumCount,
+             artist.albumCount == 1 ? "" : "s");
+    title = artist.name;
+    sub = subBuf;
+  } else if (state.screen == Screen::AlbumList) {
     title = kLibrary[index].title;
     sub = kLibrary[index].artist;
   } else {
