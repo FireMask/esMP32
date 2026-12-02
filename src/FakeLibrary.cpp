@@ -87,7 +87,7 @@ const Track kArcadeTracks[] = {
 
 }  // namespace
 
-const Album kLibrary[] = {
+const FakeAlbum kLibrary[] = {
   {"Night Drive", "The Overpass", kNightDriveTracks, sizeof(kNightDriveTracks) / sizeof(Track)},
   {"Paper Boats", "Mira Lune", kPaperBoatsTracks, sizeof(kPaperBoatsTracks) / sizeof(Track)},
   {"Copper Fields", "Hollow Plains Collective", kCopperFieldsTracks,

@@ -74,6 +74,21 @@ void Ui::boot() {
   }
   state.failed = LoadKind::None;
   state.artistSel = 0;
+
+  // ponytail: temporary boot dump of the first artist's albums and tracks, removed in step 8
+  if (lib.artistCount && client.fetchAlbums(lib, 0) == FetchResult::Ok) {
+    log_i("%s: %u albums", lib.artists[0].name, lib.albumCount);
+    for (uint8_t i = 0; i < lib.albumCount; i++) {
+      log_i("  %s (%u)", lib.albums[i].title, lib.albums[i].year);
+    }
+    if (lib.albumCount && client.fetchTracks(lib, 0) == FetchResult::Ok) {
+      log_i("%s: %u tracks", lib.albums[0].title, lib.trackCount);
+      for (uint8_t i = 0; i < lib.trackCount; i++) {
+        log_i("  %u. %s - %s (%u s)", i + 1, lib.tracks[i].title, lib.tracks[i].artist,
+              lib.tracks[i].durationSec);
+      }
+    }
+  }
   showList(Screen::ArtistList);
 }
 
@@ -189,7 +204,7 @@ void Ui::showNowPlaying() {
 }
 
 void Ui::loadAlbum(uint8_t album) {
-  const Album& src = kLibrary[album];
+  const FakeAlbum& src = kLibrary[album];
   strlcpy(playback.albumTitle, src.title, sizeof(playback.albumTitle));
   playback.trackCount = src.trackCount;
   memcpy(playback.tracks, src.tracks, src.trackCount * sizeof(Track));
@@ -273,7 +288,7 @@ void Ui::drawList() {
 }
 
 void Ui::drawRow(uint16_t index) {
-  const Album& album = kLibrary[state.albumSel];
+  const FakeAlbum& album = kLibrary[state.albumSel];
   const char* title;
   const char* sub;
   char subBuf[24];

@@ -2,11 +2,10 @@
 
 #include <stdint.h>
 
-#include "Track.h"
+#include "StorageLimits.h"
 
 struct Album {
-  const char* title;
-  const char* artist;
-  const Track* tracks;
-  uint8_t trackCount;
+  char id[kIdLen];
+  char title[kNameLen];
+  uint16_t year;  // 0 = unknown, shown blank
 };

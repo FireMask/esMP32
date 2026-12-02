@@ -10,7 +10,7 @@ Ui ui(lcd);
 
 void printLibrary() {
   for (uint8_t a = 0; a < kLibraryCount; a++) {
-    const Album& album = kLibrary[a];
+    const FakeAlbum& album = kLibrary[a];
     Serial.printf("%s - %s\n", album.artist, album.title);
     for (uint8_t t = 0; t < album.trackCount; t++) {
       const Track& track = album.tracks[t];

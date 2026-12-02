@@ -67,6 +67,82 @@ FetchResult NavidromeClient::fetchArtists(Library& lib) {
   return FetchResult::Ok;
 }
 
+FetchResult NavidromeClient::fetchAlbums(Library& lib, uint16_t artist) {
+  JsonDocument filter;
+  filter["subsonic-response"]["status"] = true;
+  filter["subsonic-response"]["error"]["code"] = true;
+  JsonObject f = filter["subsonic-response"]["artist"]["album"].add<JsonObject>();
+  f["id"] = true;
+  f["name"] = true;
+  f["year"] = true;
+
+  char query[8 + kIdLen];
+  snprintf(query, sizeof(query), "id=%s", lib.artists[artist].id);
+  JsonDocument doc;
+  const FetchResult result = get("getArtist", query, filter, doc);
+  if (result != FetchResult::Ok) return result;
+
+  lib.albumCount = 0;
+  uint16_t dropped = 0;
+  for (JsonObject a : doc["subsonic-response"]["artist"]["album"].as<JsonArray>()) {
+    const char* id = a["id"] | "";
+    if (!*id || strlen(id) >= kIdLen) {
+      log_w("getArtist: skipping album with bad id \"%s\"", id);
+      continue;
+    }
+    if (lib.albumCount >= kMaxAlbums) {
+      dropped++;
+      continue;
+    }
+    Album& album = lib.albums[lib.albumCount++];
+    strlcpy(album.id, id, sizeof(album.id));
+    toAscii(a["name"] | "", album.title, sizeof(album.title));
+    album.year = a["year"] | 0;
+  }
+  if (dropped) log_w("getArtist: cap %u reached, dropped %u", kMaxAlbums, dropped);
+  lib.albumsOf = artist;
+  return FetchResult::Ok;
+}
+
+FetchResult NavidromeClient::fetchTracks(Library& lib, uint8_t album) {
+  JsonDocument filter;
+  filter["subsonic-response"]["status"] = true;
+  filter["subsonic-response"]["error"]["code"] = true;
+  JsonObject f = filter["subsonic-response"]["album"]["song"].add<JsonObject>();
+  f["id"] = true;
+  f["title"] = true;
+  f["artist"] = true;
+  f["duration"] = true;
+
+  char query[8 + kIdLen];
+  snprintf(query, sizeof(query), "id=%s", lib.albums[album].id);
+  JsonDocument doc;
+  const FetchResult result = get("getAlbum", query, filter, doc);
+  if (result != FetchResult::Ok) return result;
+
+  // Songs come in disc/track order from Navidrome
+  lib.trackCount = 0;
+  uint16_t dropped = 0;
+  for (JsonObject s : doc["subsonic-response"]["album"]["song"].as<JsonArray>()) {
+    const char* id = s["id"] | "";
+    if (!*id || strlen(id) >= kIdLen) {
+      log_w("getAlbum: skipping song with bad id \"%s\"", id);
+      continue;
+    }
+    if (lib.trackCount >= kMaxTracks) {
+      dropped++;
+      continue;
+    }
+    Track& track = lib.tracks[lib.trackCount++];
+    strlcpy(track.id, id, sizeof(track.id));
+    toAscii(s["title"] | "", track.title, sizeof(track.title));
+    toAscii(s["artist"] | "", track.artist, sizeof(track.artist));
+    track.durationSec = s["duration"] | 0;
+  }
+  if (dropped) log_w("getAlbum: cap %u reached, dropped %u", kMaxTracks, dropped);
+  return FetchResult::Ok;
+}
+
 FetchResult NavidromeClient::get(const char* endpoint, const char* query, JsonDocument& filter,
                                  JsonDocument& doc) {
   if (WiFi.status() != WL_CONNECTED) return FetchResult::NoWifi;
