@@ -6,8 +6,8 @@
 #include "Ui.h"
 
 Display lcd;
-Ui ui(lcd);
 AudioPlayer player;
+Ui ui(lcd, player);
 
 void setup() {
   Serial.begin(115200);
@@ -24,4 +24,5 @@ void loop() {
   // Non-blocking: one char per key, no Enter needed
   while (Serial.available()) ui.handleKey(Serial.read());
   ui.update();
+  player.loop();
 }

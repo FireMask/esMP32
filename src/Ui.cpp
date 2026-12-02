@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "AudioPlayer.h"
 #include "Display.h"
 #include "Theme.h"
 #include "WifiLink.h"
@@ -47,7 +48,8 @@ constexpr uint32_t kMarqueePauseMs = 1500;   // hold at the start of each loop s
 constexpr int16_t kNpStripH = kNpTimeY + 16 - kNpBarY;  // bar + time row
 }  // namespace
 
-Ui::Ui(Display& lcd) : lcd(lcd), progressStrip(&lcd), marqueeStrip(&lcd) {}
+Ui::Ui(Display& lcd, AudioPlayer& player)
+    : lcd(lcd), player(player), progressStrip(&lcd), marqueeStrip(&lcd) {}
 
 void Ui::begin() {
   progressStrip.setColorDepth(16);
@@ -95,6 +97,9 @@ void Ui::handleKey(char key) {
   switch (key) {
     case 'w': moveSelection(-1); break;
     case 's': moveSelection(1); break;
+    case 'x':  // SPEC 03 step 4 debug: stream the first track of the open album; removed in step 5
+      if (lib.trackCount) player.play(lib.tracks[0].id);
+      break;
     case 'd':
       if (state.screen == Screen::Status) {
         if (state.failed == LoadKind::Artists) boot();
