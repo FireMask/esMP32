@@ -38,6 +38,59 @@ bool CountingI2S::begin() {
 void AudioPlayer::begin() {
   out.SetPinout(kPinI2sBck, kPinI2sLck, kPinI2sDin);
   if (kAudioSmokeTest) smokeTest();
+  if (kAudioTask) {
+    xTaskCreate(taskMain, "audio", kAudioTaskStack, this, kAudioTaskPriority, &task);
+    log_i("audio task started (priority %u)", kAudioTaskPriority);
+  }
+}
+
+void AudioPlayer::taskMain(void* self) {
+  auto& p = *static_cast<AudioPlayer*>(self);
+  char id[kIdLen];
+  for (;;) {
+    if (p.pending) {
+      portENTER_CRITICAL(&p.cmdLock);
+      strlcpy(id, p.cmdId, sizeof(id));
+      const uint16_t durationSec = p.cmdDurationSec;
+      portEXIT_CRITICAL(&p.cmdLock);
+      p.wantPaused = false;  // a new track always starts playing
+      p.doPlay(id, durationSec);
+      p.pending = false;  // after running/err are set, so the UI never sees a gap
+    }
+    if (p.wantPaused != p.paused) p.applyPaused(p.wantPaused);
+    p.step();
+    // Yield so the UI runs: mp3.loop() returns once DMA (~65 ms) is full, so 1 ms is safe.
+    // Idle: sleep until the next command.
+    if (p.running) {
+      vTaskDelay(1);
+    } else {
+      ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
+    }
+  }
+}
+
+bool AudioPlayer::play(const char* trackId, uint16_t durationSec) {
+  if (!kAudioTask) return doPlay(trackId, durationSec);
+  portENTER_CRITICAL(&cmdLock);
+  strlcpy(cmdId, trackId, sizeof(cmdId));
+  cmdDurationSec = durationSec;
+  portEXIT_CRITICAL(&cmdLock);
+  err = StreamError::None;
+  pending = true;
+  xTaskNotifyGive(task);
+  return true;
+}
+
+void AudioPlayer::setPaused(bool p) {
+  if (kAudioTask) {
+    wantPaused = p;
+  } else {
+    applyPaused(p);
+  }
+}
+
+void AudioPlayer::loop() {
+  if (!kAudioTask) step();
 }
 
 // Blocks ~2s at boot: decode the silent clip to I2S. Real-rate playback proves the
@@ -57,7 +110,7 @@ void AudioPlayer::smokeTest() {
   log_i("Smoke test: done in %lu ms (expect ~2010)", millis() - start);
 }
 
-bool AudioPlayer::play(const char* trackId, uint16_t durationSec) {
+bool AudioPlayer::doPlay(const char* trackId, uint16_t durationSec) {
   const uint16_t failures = st.failures;
   st = StreamStats{};  // per track; failures carry over
   st.failures = failures;
@@ -102,11 +155,11 @@ void AudioPlayer::stop() {
   running = false;
 }
 
-void AudioPlayer::setPaused(bool p) {
+void AudioPlayer::applyPaused(bool p) {
   if (!p && paused && running && !src.isOpen()) {
     // ponytail: restarts from 0:00; resuming at the same spot needs Range/timeOffset (later spec)
     log_w("play: connection dropped while paused at %lu ms, restarting track", positionMs());
-    play(trackId, expectedMs / 1000);  // clears paused; a failure shows up as error()
+    doPlay(trackId, expectedMs / 1000);  // clears paused; a failure shows up as error()
     return;
   }
   paused = p;
@@ -145,7 +198,7 @@ void AudioPlayer::endTrack() {
   stop();
 }
 
-void AudioPlayer::loop() {
+void AudioPlayer::step() {
   if (!running) return;
   sampleStats();
   if ((int32_t)(millis() - nextStatsMs) >= 0) {
@@ -179,7 +232,8 @@ void AudioPlayer::loop() {
 void AudioPlayer::fail(StreamError e) {
   err = e;
   st.failures++;
-  log_e("play: %s error at %lu ms (failures: %u)", streamErrorName(e), positionMs(), st.failures);
+  log_e("play: %s error at %lu ms (failures: %u)", streamErrorName(e), positionMs(),
+        st.failures);
   if (running) {
     endTrack();  // summary for the failed track
   } else {

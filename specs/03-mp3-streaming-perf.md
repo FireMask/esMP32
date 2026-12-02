@@ -183,9 +183,9 @@ _Filled in during implementation (steps 9–11)._
 | A idle 10 min | baseline | 15 (10:41 played) | 105,188 | 184 | 2235 / 2371 | 1224 | 0 |
 | B browsing | baseline | 1944 in 0:50 | 109,748 | 123 | 2774 | 5226 | 0 |
 | C pause 60s | baseline | 5 (0:46 played, 0 while paused) | 102,816 | 83 (pause included) | 2472 | 1462 | 0 |
-| A idle 10 min | task | | | | | | |
-| B browsing | task | | | | | | |
-| C pause 60s | task | | | | | | |
+| A idle 10 min | task | 49 (10:38 played) | 93,812 | 184 | 2219 / 2393 | 2710 | 0 |
+| B browsing | task | 65 in 11:43 | 46,012 | 184 | 2173 / 2640 / 2252 | 5225 | 0 |
+| C pause 60s | task | 1 (0:46 played, 0 while paused) | 96,264 | 84 (pause included) | 2242 | 1032 | 0 |
 
 Baseline notes (2026-12-02, 192 kbps transcode, RSSI -35 to -68 dBm):
 
@@ -195,4 +195,15 @@ Baseline notes (2026-12-02, 192 kbps transcode, RSSI -35 to -68 dBm):
 - B: each Navidrome fetch blocks the main loop 2-3 s, so audio stops during browsing (1944 underruns in 50 s). No crash, no reboot, all 10 fetches OK.
 - C: pause freezes position, no underruns while paused, connection survives 60 s, resume OK.
 
-**Verdict:** _pending (task mode, step 10)_
+Task mode notes (audio task priority 2 above the Arduino loop, `vTaskDelay(1)` between `mp3.loop()` calls):
+
+- A: worse than baseline (49 vs 15 underruns). Priority can't add CPU; the extra yields and context switches cost the decoder time it doesn't have.
+- B: audio keeps playing while browsing (65 underruns over 11:43 vs 1944 in 50 s), but the UI's Navidrome fetches starve: 7 OK, 15 failed, mostly TLS handshake reset by the server (`-80`) because the handshake runs on leftover CPU. Min heap 46 KB with two TLS sessions (still ≥ 20 KB).
+- C: same as baseline, pause/resume fine.
+- Main-loop (UI) max stays in seconds in both modes.
+
+**Verdict:** the ESP32-C6 does **not** sustain 192 kbps MP3 over HTTPS with libmad alongside the UI. Neither mode meets the 0-underrun idle threshold (protocol A); both complete protocol B without a crash and keep min free heap ≥ 20 KB.
+
+`kAudioTask` default: **false (baseline)**. It wins the most common case, idle listening (15 vs 49 underruns in ~10:40), and browsing stays reliable (every fetch OK) at the cost of audio stopping during fetches. Task mode keeps audio going while browsing but makes fetches unreliable (15 of 22 failed) and halves free heap.
+
+Next: a follow-up spec to cut decoder CPU (Helix `AudioGeneratorMP3a`, 128 kbps, `-O2`), then re-measure both modes. The task mode code stays behind `kAudioTask` for that comparison.
