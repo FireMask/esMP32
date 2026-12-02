@@ -1,5 +1,6 @@
 #include <Arduino.h>
 
+#include "Ascii.h"
 #include "Display.h"
 #include "FakeLibrary.h"
 #include "Ui.h"
@@ -22,6 +23,7 @@ void printLibrary() {
 void setup() {
   Serial.begin(115200);
   while (!Serial && millis() < 2000) {}  // USB CDC reconnects after reset; don't lose boot output
+  toAsciiSelfCheck();
   lcd.init();
   lcd.setBrightness(200);
   ui.begin();
