@@ -36,7 +36,8 @@ private:
   void showStatus(const char* message, bool retry);
   void showList(Screen screen);  // switch to a list screen, keeping its selection in view
   void showNowPlaying();
-  void startTrack(uint8_t album, uint8_t track);
+  void loadAlbum(uint8_t album);  // copy a browsed album into playback
+  void startTrack(uint8_t track);  // play a track of the copied album from 0:00
   void skipTrack(int8_t delta);  // n / b: stays within the album
 
   void drawHeader(const char* title);
@@ -55,6 +56,7 @@ private:
   Display& lcd;
   UiState state;
   Playback playback;
+  Screen npReturn = Screen::TrackList;  // where `a` on Now Playing goes back to
   lgfx::LGFX_Sprite progressStrip;  // progress bar + times, pushed as one strip
   uint32_t drawnSec = 0;            // elapsed second currently on screen
   lgfx::LGFX_Sprite marqueeStrip;   // one title line, pushed as one strip

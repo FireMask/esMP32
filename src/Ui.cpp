@@ -86,7 +86,8 @@ void Ui::handleKey(char key) {
         state.trackSel = 0;
         showList(Screen::TrackList);
       } else if (state.screen == Screen::TrackList) {
-        startTrack(state.albumSel, state.trackSel);
+        loadAlbum(state.albumSel);
+        startTrack(state.trackSel);
         showNowPlaying();
       }
       break;
@@ -94,17 +95,15 @@ void Ui::handleKey(char key) {
       if (state.screen == Screen::TrackList) {
         showList(Screen::AlbumList);
       } else if (state.screen == Screen::NowPlaying) {
-        // Back to the playing album's track list; playback continues
-        state.albumSel = playback.album;
-        state.trackSel = playback.track;
-        showList(Screen::TrackList);
+        // Back to the list Now Playing was opened from; playback continues
+        showList(npReturn);
       }
       break;
     case 'p':
       if (state.screen == Screen::NowPlaying) {
         playback.playing = !playback.playing;  // update() keeps lastTickMs fresh, so no jump on resume
         drawPlayIcon();
-      } else if (playback.album >= 0) {
+      } else if (playback.loaded) {
         showNowPlaying();
       }
       break;
@@ -114,11 +113,11 @@ void Ui::handleKey(char key) {
 }
 
 void Ui::skipTrack(int8_t delta) {
-  if (playback.album < 0) return;
+  if (!playback.loaded) return;
   const int16_t next = playback.track + delta;
-  if (next < 0 || next >= kLibrary[playback.album].trackCount) return;  // no wrap-around
+  if (next < 0 || next >= playback.trackCount) return;  // no wrap-around
   const bool wasPlaying = playback.playing;
-  startTrack(playback.album, next);
+  startTrack(next);
   playback.playing = wasPlaying;  // skipping keeps play/pause as it was
   if (state.screen == Screen::NowPlaying) drawNowPlaying();
 }
@@ -131,14 +130,14 @@ void Ui::update() {
     drawMarquee();
   }
 
-  if (playback.album < 0) return;
+  if (!playback.loaded) return;
   if (playback.playing) playback.posMs += now - playback.lastTickMs;  // unsigned: overflow-safe
   playback.lastTickMs = now;
 
-  const uint32_t totalMs = kLibrary[playback.album].tracks[playback.track].durationSec * 1000UL;
+  const uint32_t totalMs = playback.tracks[playback.track].durationSec * 1000UL;
   if (playback.posMs >= totalMs) {
-    if (playback.track + 1 < kLibrary[playback.album].trackCount) {
-      startTrack(playback.album, playback.track + 1);  // auto-advance
+    if (playback.track + 1 < playback.trackCount) {
+      startTrack(playback.track + 1);  // auto-advance
       if (state.screen == Screen::NowPlaying) drawNowPlaying();
     } else {
       // End of album: stop paused at the end of the last track
@@ -161,12 +160,20 @@ void Ui::showList(Screen screen) {
 }
 
 void Ui::showNowPlaying() {
+  npReturn = state.screen;
   state.screen = Screen::NowPlaying;
   drawNowPlaying();
 }
 
-void Ui::startTrack(uint8_t album, uint8_t track) {
-  playback.album = album;
+void Ui::loadAlbum(uint8_t album) {
+  const Album& src = kLibrary[album];
+  strlcpy(playback.albumTitle, src.title, sizeof(playback.albumTitle));
+  playback.trackCount = src.trackCount;
+  memcpy(playback.tracks, src.tracks, src.trackCount * sizeof(Track));
+  playback.loaded = true;
+}
+
+void Ui::startTrack(uint8_t track) {
   playback.track = track;
   playback.playing = true;
   playback.posMs = 0;
@@ -256,8 +263,7 @@ void Ui::drawRow(uint8_t index) {
 }
 
 void Ui::drawNowPlaying() {
-  const Album& album = kLibrary[playback.album];
-  const Track& track = album.tracks[playback.track];
+  const Track& track = playback.tracks[playback.track];
   const int16_t textW = kScreenW - 2 * kPadX;
 
   drawHeader("Now Playing");
@@ -265,7 +271,7 @@ void Ui::drawNowPlaying() {
   lcd.setTextDatum(textdatum_t::top_left);
 
   char buf[24];
-  snprintf(buf, sizeof(buf), "Track %u/%u", playback.track + 1, album.trackCount);
+  snprintf(buf, sizeof(buf), "Track %u/%u", playback.track + 1, playback.trackCount);
   lcd.setFont(kFontSub);
   lcd.setTextColor(kColorTextDim);
   lcd.drawString(buf, kPadX, kNpTrackNoY);
@@ -276,11 +282,11 @@ void Ui::drawNowPlaying() {
   startMarquee(track.title, kFontHeader, kNpTitleY, kColorText, kColorBg);
 
   lcd.setFont(kFontTitle);
-  drawTruncated(album.artist, kPadX, kNpArtistY, textW);
+  drawTruncated(track.artist, kPadX, kNpArtistY, textW);
 
   lcd.setFont(kFontSub);
   lcd.setTextColor(kColorTextDim);
-  drawTruncated(album.title, kPadX, kNpAlbumY, textW);
+  drawTruncated(playback.albumTitle, kPadX, kNpAlbumY, textW);
 
   drawPlayIcon();
   drawProgress();
@@ -301,7 +307,7 @@ void Ui::drawPlayIcon() {
 }
 
 void Ui::drawProgress() {
-  const Track& track = kLibrary[playback.album].tracks[playback.track];
+  const Track& track = playback.tracks[playback.track];
   const uint32_t totalMs = track.durationSec * 1000UL;
   const int16_t barW = kScreenW - 2 * kPadX;
   const int16_t fillW = totalMs ? (int64_t)barW * playback.posMs / totalMs : 0;

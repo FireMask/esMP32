@@ -3,86 +3,86 @@
 namespace {
 
 const Track kNightDriveTracks[] = {
-  {"Neon Underpass", 214},
-  {"Tail Lights", 187},
-  {"The Unbearable Lightness of Driving Home at Four in the Morning", 305},  // marquee test
-  {"Exit 42", 10},  // short: auto-advance test
-  {"Static on the Radio", 241},
+  {"", "Neon Underpass", "The Overpass", 214},
+  {"", "Tail Lights", "The Overpass", 187},
+  {"", "The Unbearable Lightness of Driving Home at 4AM", "The Overpass", 305},  // marquee test
+  {"", "Exit 42", "The Overpass", 10},  // short: auto-advance test
+  {"", "Static on the Radio", "The Overpass", 241},
 };
 
 const Track kPaperBoatsTracks[] = {
-  {"Fold", 132},
-  {"Harbor", 276},
-  {"Low Tide", 198},
+  {"", "Fold", "Mira Lune", 132},
+  {"", "Harbor", "Mira Lune", 276},
+  {"", "Low Tide", "Mira Lune", 198},
 };
 
 const Track kCopperFieldsTracks[] = {
-  {"Rust Belt Sunrise", 223},
-  {"Grain Elevator", 251},
-  {"Dust Devils", 169},
-  {"Wire Fence", 204},
-  {"County Line", 288},
-  {"Combine Lullaby", 312},
-  {"Barn Owl", 157},
-  {"Last Harvest", 341},
+  {"", "Rust Belt Sunrise", "Hollow Plains Collective", 223},
+  {"", "Grain Elevator", "Hollow Plains Collective", 251},
+  {"", "Dust Devils", "Hollow Plains Collective", 169},
+  {"", "Wire Fence", "Hollow Plains Collective", 204},
+  {"", "County Line", "Hollow Plains Collective", 288},
+  {"", "Combine Lullaby", "Hollow Plains Collective", 312},
+  {"", "Barn Owl", "Hollow Plains Collective", 157},
+  {"", "Last Harvest", "Hollow Plains Collective", 341},
 };
 
 const Track kGlassGardenTracks[] = {
-  {"Greenhouse", 245},
-  {"Condensation", 199},
-  {"Fern Spiral", 263},
-  {"Shattered Pane", 181},
+  {"", "Greenhouse", "Verdant", 245},
+  {"", "Condensation", "Verdant", 199},
+  {"", "Fern Spiral", "Verdant", 263},
+  {"", "Shattered Pane", "Verdant", 181},
 };
 
 const Track kTidalTracks[] = {
-  {"Undertow", 228},
-  {"Salt Lines", 193},
-  {"Moon Pull", 255},
-  {"Breakwater", 210},
-  {"Ebb", 174},
-  {"Driftwood Choir", 296},
+  {"", "Undertow", "Sea of Static", 228},
+  {"", "Salt Lines", "Sea of Static", 193},
+  {"", "Moon Pull", "Sea of Static", 255},
+  {"", "Breakwater", "Sea of Static", 210},
+  {"", "Ebb", "Sea of Static", 174},
+  {"", "Driftwood Choir", "Sea of Static", 296},
 };
 
 const Track kSignalTracks[] = {
-  {"Carrier Wave", 201},
-  {"Packet Loss", 166},
-  {"Handshake", 239},
+  {"", "Carrier Wave", "Relay Nine", 201},
+  {"", "Packet Loss", "Relay Nine", 166},
+  {"", "Handshake", "Relay Nine", 239},
 };
 
 const Track kLanternTracks[] = {
-  {"Paper Lantern", 247},
-  {"Moth", 182},
-  {"Wick", 205},
-  {"Ember Waltz", 271},
-  {"Smoke Signals", 233},
-  {"Dawn Patrol", 218},
-  {"Ashes", 160},
+  {"", "Paper Lantern", "Wren & Ash", 247},
+  {"", "Moth", "Wren & Ash", 182},
+  {"", "Wick", "Wren & Ash", 205},
+  {"", "Ember Waltz", "Wren & Ash", 271},
+  {"", "Smoke Signals", "Wren & Ash", 233},
+  {"", "Dawn Patrol", "Wren & Ash", 218},
+  {"", "Ashes", "Wren & Ash", 160},
 };
 
 const Track kQuietHoursTracks[] = {
-  {"3 AM", 195},
-  {"Kettle", 142},
-  {"Floorboards", 226},
-  {"Insomnia Blues", 284},
+  {"", "3 AM", "Mira Lune", 195},
+  {"", "Kettle", "Mira Lune", 142},
+  {"", "Floorboards", "Mira Lune", 226},
+  {"", "Insomnia Blues", "Mira Lune", 284},
 };
 
 const Track kMountainTracks[] = {
-  {"Switchback", 262},
-  {"Scree", 178},
-  {"Thin Air", 307},
-  {"Summit Fever", 249},
-  {"Descent", 221},
+  {"", "Switchback", "Granite Echo", 262},
+  {"", "Scree", "Granite Echo", 178},
+  {"", "Thin Air", "Granite Echo", 307},
+  {"", "Summit Fever", "Granite Echo", 249},
+  {"", "Descent", "Granite Echo", 221},
 };
 
 const Track kArcadeTracks[] = {
-  {"Insert Coin", 121},
-  {"High Score", 188},
-  {"Pixel Rain", 207},
-  {"Continue?", 96},
-  {"Game Over Is Just a Suggestion", 232},
-  {"Attract Mode", 254},
-  {"Credits", 175},
-  {"Bonus Stage", 199},
+  {"", "Insert Coin", "Bit Shifters", 121},
+  {"", "High Score", "Bit Shifters", 188},
+  {"", "Pixel Rain", "Bit Shifters", 207},
+  {"", "Continue?", "Bit Shifters", 96},
+  {"", "Game Over Is Just a Suggestion", "Bit Shifters", 232},
+  {"", "Attract Mode", "Bit Shifters", 254},
+  {"", "Credits", "Bit Shifters", 175},
+  {"", "Bonus Stage", "Bit Shifters", 199},
 };
 
 }  // namespace

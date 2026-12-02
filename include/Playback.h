@@ -2,8 +2,15 @@
 
 #include <stdint.h>
 
+#include "Limits.h"
+#include "Track.h"
+
+// Owns a copy of the playing album, so browsing elsewhere never disturbs it
 struct Playback {
-  int8_t album = -1;        // -1 = nothing loaded
+  bool loaded = false;  // false = nothing loaded
+  char albumTitle[kNameLen];
+  Track tracks[kMaxTracks];
+  uint8_t trackCount = 0;
   uint8_t track = 0;
   bool playing = false;
   uint32_t posMs = 0;       // elapsed position, frozen while paused
