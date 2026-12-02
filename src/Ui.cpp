@@ -97,9 +97,6 @@ void Ui::handleKey(char key) {
   switch (key) {
     case 'w': moveSelection(-1); break;
     case 's': moveSelection(1); break;
-    case 'x':  // SPEC 03 step 4 debug: stream the first track of the open album; removed in step 5
-      if (lib.trackCount) player.play(lib.tracks[0].id);
-      break;
     case 'd':
       if (state.screen == Screen::Status) {
         if (state.failed == LoadKind::Artists) boot();
@@ -132,7 +129,8 @@ void Ui::handleKey(char key) {
       break;
     case 'p':
       if (state.screen == Screen::NowPlaying) {
-        playback.playing = !playback.playing;  // update() keeps lastTickMs fresh, so no jump on resume
+        playback.playing = !playback.playing;
+        player.setPaused(!playback.playing);
         drawPlayIcon();
       } else if (playback.loaded) {
         showNowPlaying();
@@ -150,6 +148,7 @@ void Ui::skipTrack(int8_t delta) {
   const bool wasPlaying = playback.playing;
   startTrack(next);
   playback.playing = wasPlaying;  // skipping keeps play/pause as it was
+  player.setPaused(!wasPlaying);
   if (state.screen == Screen::NowPlaying) drawNowPlaying();
 }
 
@@ -162,22 +161,20 @@ void Ui::update() {
   }
 
   if (!playback.loaded) return;
-  if (playback.playing) playback.posMs += now - playback.lastTickMs;  // unsigned: overflow-safe
-  playback.lastTickMs = now;
-
-  const uint32_t totalMs = playback.tracks[playback.track].durationSec * 1000UL;
-  if (playback.posMs >= totalMs) {
+  // Playing but the player stopped: the stream ended (the decoder ran out of data)
+  if (playback.playing && !player.isRunning()) {
     if (playback.track + 1 < playback.trackCount) {
       startTrack(playback.track + 1);  // auto-advance
       if (state.screen == Screen::NowPlaying) drawNowPlaying();
     } else {
-      // End of album: stop paused at the end of the last track
-      playback.posMs = totalMs;
+      // End of album: stop paused where the last track ended
       playback.playing = false;
       if (state.screen == Screen::NowPlaying) drawPlayIcon();
     }
   }
-  if (state.screen == Screen::NowPlaying && playback.posMs / 1000 != drawnSec) drawProgress();
+  const uint32_t totalMs = playback.tracks[playback.track].durationSec * 1000UL;
+  const uint32_t sec = min(player.positionMs(), totalMs) / 1000;  // same clamp as drawProgress()
+  if (state.screen == Screen::NowPlaying && sec != drawnSec) drawProgress();
 }
 
 void Ui::showList(Screen screen) {
@@ -261,8 +258,9 @@ void Ui::loadAlbum() {
 void Ui::startTrack(uint8_t track) {
   playback.track = track;
   playback.playing = true;
-  playback.posMs = 0;
-  playback.lastTickMs = millis();
+  log_i("track %u/%u: %s", track + 1, playback.trackCount, playback.tracks[track].title);
+  // ponytail: blocks ~2s (TLS + server transcode start); errors handled in SPEC 03 step 6
+  if (!player.play(playback.tracks[track].id)) log_w("startTrack: play failed");
 }
 
 uint16_t Ui::listCount() const {
@@ -433,8 +431,9 @@ void Ui::drawProgress() {
   const Track& track = playback.tracks[playback.track];
   const uint32_t totalMs = track.durationSec * 1000UL;
   const int16_t barW = kScreenW - 2 * kPadX;
-  const int16_t fillW = totalMs ? (int64_t)barW * playback.posMs / totalMs : 0;
-  drawnSec = playback.posMs / 1000;
+  const uint32_t posMs = min(player.positionMs(), totalMs);  // durations are rounded
+  const int16_t fillW = totalMs ? (int64_t)barW * posMs / totalMs : 0;
+  drawnSec = posMs / 1000;
 
   // Bar + times are drawn off-screen in a strip sprite, then pushed at once (no flicker)
   progressStrip.fillScreen(kColorBg);

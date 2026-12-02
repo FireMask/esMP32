@@ -23,4 +23,5 @@ private:
   NetworkClientSecure tls;
   HTTPClient http;
   uint32_t pos = 0;
+  bool stalled = false;  // latched: once stalled, reads return 0 so the decoder ends
 };

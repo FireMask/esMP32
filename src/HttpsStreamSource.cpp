@@ -9,6 +9,7 @@ constexpr uint32_t kStallMs = 5000;     // no data this long mid-stream = give u
 
 bool HttpsStreamSource::open(const char* url) {
   pos = 0;
+  stalled = false;
   tls.useBuiltinCACertBundle();  // same real validation as NavidromeClient
   http.useHTTP10(true);
   http.setConnectTimeout(kTimeoutMs);
@@ -28,11 +29,15 @@ bool HttpsStreamSource::open(const char* url) {
 }
 
 uint32_t HttpsStreamSource::read(void* data, uint32_t len) {
-  // The decoder treats 0 as end of track, so wait for data while the connection lives
+  // The decoder treats 0 as end of track, so wait for data while the connection lives.
+  // A stall is latched: the decoder retries reads inside one loop() call, and blocking
+  // kStallMs on every retry would freeze the main loop for good.
+  if (stalled) return 0;
   const uint32_t start = millis();
   while (http.connected() && !http.getStreamPtr()->available()) {
     if (millis() - start > kStallMs) {
       log_w("stream: stalled %lu ms at byte %lu", kStallMs, pos);
+      stalled = true;
       return 0;
     }
     yield();
@@ -41,6 +46,7 @@ uint32_t HttpsStreamSource::read(void* data, uint32_t len) {
 }
 
 uint32_t HttpsStreamSource::readNonBlock(void* data, uint32_t len) {
+  if (stalled) return 0;
   if (!http.connected()) return 0;  // getStreamPtr() warns on every call once closed
   NetworkClient* stream = http.getStreamPtr();
   if (!stream) return 0;

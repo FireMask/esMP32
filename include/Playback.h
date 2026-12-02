@@ -12,7 +12,5 @@ struct Playback {
   Track tracks[kMaxTracks];
   uint8_t trackCount = 0;
   uint8_t track = 0;
-  bool playing = false;
-  uint32_t posMs = 0;       // elapsed position, frozen while paused
-  uint32_t lastTickMs = 0;  // millis() at the last update, used to advance posMs
+  bool playing = false;  // play/pause intent; position comes from AudioPlayer::positionMs()
 };
