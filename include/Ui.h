@@ -53,6 +53,7 @@ private:
   void drawRow(uint16_t index);
   void drawNowPlaying();
   void drawPlayIcon();
+  void drawError();  // error line under the play icon, blank when there's no error
   void drawProgress();
   // Scroll text in the title line at y if it's wider than the screen; otherwise stop any marquee
   void startMarquee(const char* text, const lgfx::IFont* font, int16_t y, uint16_t fg,

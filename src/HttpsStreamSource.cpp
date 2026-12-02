@@ -10,16 +10,24 @@ constexpr uint32_t kStallMs = 5000;     // no data this long mid-stream = give u
 bool HttpsStreamSource::open(const char* url) {
   pos = 0;
   stalled = false;
+  err = StreamError::None;
   tls.useBuiltinCACertBundle();  // same real validation as NavidromeClient
   http.useHTTP10(true);
   http.setConnectTimeout(kTimeoutMs);
   http.setTimeout(kTimeoutMs);
-  if (!http.begin(tls, url)) return false;
+  if (!http.begin(tls, url)) {
+    err = StreamError::Connect;
+    return false;
+  }
   const char* keys[] = {"Content-Type"};
   http.collectHeaders(keys, 1);
   const int status = http.GET();
   if (status != 200) {
-    log_w("stream: HTTP %d (%s)", status, status < 0 ? http.errorToString(status).c_str() : "");
+    char tlsMsg[64] = "";
+    const int tlsErr = status < 0 ? tls.lastError(tlsMsg, sizeof(tlsMsg)) : 0;
+    err = status > 0 ? StreamError::Http : tlsErr ? StreamError::Tls : StreamError::Connect;
+    log_w("stream: HTTP %d (%s) %s", status, status < 0 ? http.errorToString(status).c_str() : "",
+          tlsMsg);
     http.end();
     return false;
   }
@@ -38,6 +46,7 @@ uint32_t HttpsStreamSource::read(void* data, uint32_t len) {
     if (millis() - start > kStallMs) {
       log_w("stream: stalled %lu ms at byte %lu", kStallMs, pos);
       stalled = true;
+      err = StreamError::Connect;
       return 0;
     }
     yield();

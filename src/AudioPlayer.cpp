@@ -10,6 +10,7 @@
 #include "pins.h"
 
 namespace {
+constexpr uint32_t kEarlyEndMarginMs = 5000;  // ended this much before durationSec = dropped
 uint8_t streamBuffer[kStreamBufferBytes];  // static: allocated once, never on the heap
 }  // namespace
 
@@ -35,22 +36,29 @@ void AudioPlayer::smokeTest() {
   log_i("Smoke test: done in %lu ms (expect ~2010)", millis() - start);
 }
 
-bool AudioPlayer::play(const char* trackId) {
+bool AudioPlayer::play(const char* trackId, uint16_t durationSec) {
   const uint32_t stopStart = millis();
   stop();
   if (millis() - stopStart > 100) log_w("play: stopping previous track took %lu ms", millis() - stopStart);
   out.samples = 0;  // position reads 0:00 while connecting
+  err = StreamError::None;
+  expectedMs = durationSec * 1000UL;
   char url[320];
-  if (!client.streamUrl(trackId, url, sizeof(url))) return false;
+  if (!client.streamUrl(trackId, url, sizeof(url))) {
+    fail(StreamError::Connect);
+    return false;
+  }
   const uint32_t start = millis();
-  if (!src.open(url)) return false;
+  if (!src.open(url)) {
+    fail(src.error());
+    return false;
+  }
   buffer.emplace(&src, streamBuffer, sizeof(streamBuffer));
   out.samples = 0;
   paused = false;
   if (!mp3.begin(&*buffer, &out)) {
-    log_e("play: MP3 decoder failed to start");
     mp3.stop();
-    stop();
+    fail(StreamError::Decode);
     return false;
   }
   running = true;
@@ -82,6 +90,23 @@ void AudioPlayer::loop() {
     return;
   }
   if (mp3.loop()) return;
-  log_i("play: track ended at byte %lu, heap %u", src.getPos(), ESP.getFreeHeap());
+  // Decoder finished. Normal end = server closed at the end of the track; anything else fails
+  if (src.error() != StreamError::None) {
+    fail(src.error());  // stalled
+  } else if (src.isOpen()) {
+    fail(StreamError::Decode);  // data still coming but the decoder gave up
+  } else if (expectedMs && positionMs() + kEarlyEndMarginMs < expectedMs) {
+    log_w("play: ended at %lu of %lu ms", positionMs(), expectedMs);
+    fail(StreamError::Connect);  // server/connection closed early
+  } else {
+    log_i("play: track ended at byte %lu, heap %u", src.getPos(), ESP.getFreeHeap());
+    stop();
+  }
+}
+
+void AudioPlayer::fail(StreamError e) {
+  err = e;
+  st.failures++;
+  log_e("play: %s error at %lu ms (failures: %u)", streamErrorName(e), positionMs(), st.failures);
   stop();
 }

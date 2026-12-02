@@ -8,6 +8,8 @@
 
 #include "HttpsStreamSource.h"
 #include "NavidromeClient.h"
+#include "StreamError.h"
+#include "StreamStats.h"
 
 // I2S output that counts samples accepted into DMA, so position follows real audio
 // (freezes on underrun). Tiny helper used only by AudioPlayer.
@@ -31,15 +33,20 @@ public:
 class AudioPlayer {
 public:
   void begin();                    // I2S init on kPinI2s*, then the boot smoke test if enabled
-  bool play(const char* trackId);  // stops any current track, opens the stream; false on failure
+  // Stops any current track, opens the stream; false on failure (see error()). durationSec
+  // tells a dropped connection (server closes early) from a normal end of track.
+  bool play(const char* trackId, uint16_t durationSec);
   void stop();
   void setPaused(bool paused);     // decoder idles, I2S gets silence; connection stays open
   void loop();                     // baseline mode: call from the main loop
-  bool isRunning() const { return running; }  // false after track end or stop
+  bool isRunning() const { return running; }  // false after track end, error or stop
+  StreamError error() const { return err; }    // None after a normal end
+  const StreamStats& stats() const { return st; }
   uint32_t positionMs() const { return out.samples * 1000 / out.rate; }  // kept after stop
 
 private:
   void smokeTest();
+  void fail(StreamError e);  // log, count, stop
 
   NavidromeClient client;  // stateless: only builds the stream URL
   HttpsStreamSource src;
@@ -48,4 +55,7 @@ private:
   AudioGeneratorMP3 mp3;
   bool running = false;
   bool paused = false;
+  uint32_t expectedMs = 0;  // track duration from Navidrome, 0 = unknown
+  StreamError err = StreamError::None;
+  StreamStats st;
 };

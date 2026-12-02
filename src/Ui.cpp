@@ -37,6 +37,7 @@ constexpr int16_t kNpArtistY = 94;
 constexpr int16_t kNpAlbumY = 118;
 constexpr int16_t kNpIconCy = 190;
 constexpr int16_t kNpIconR = 30;
+constexpr int16_t kNpErrorY = 230;  // between the play icon and the bar
 constexpr int16_t kNpBarY = 256;
 constexpr int16_t kNpBarH = 6;
 constexpr int16_t kNpTimeY = 268;
@@ -129,6 +130,11 @@ void Ui::handleKey(char key) {
       break;
     case 'p':
       if (state.screen == Screen::NowPlaying) {
+        if (playback.error != StreamError::None) {
+          startTrack(playback.track);  // after an error, `p` retries the track from 0:00
+          drawNowPlaying();
+          break;
+        }
         playback.playing = !playback.playing;
         player.setPaused(!playback.playing);
         drawPlayIcon();
@@ -161,9 +167,16 @@ void Ui::update() {
   }
 
   if (!playback.loaded) return;
-  // Playing but the player stopped: the stream ended (the decoder ran out of data)
+  // Playing but the player stopped: an error, or the track ended
   if (playback.playing && !player.isRunning()) {
-    if (playback.track + 1 < playback.trackCount) {
+    if (player.error() != StreamError::None) {
+      playback.error = player.error();  // stop here, no auto-advance: failures stay visible
+      playback.playing = false;
+      if (state.screen == Screen::NowPlaying) {
+        drawPlayIcon();
+        drawError();
+      }
+    } else if (playback.track + 1 < playback.trackCount) {
       startTrack(playback.track + 1);  // auto-advance
       if (state.screen == Screen::NowPlaying) drawNowPlaying();
     } else {
@@ -258,9 +271,10 @@ void Ui::loadAlbum() {
 void Ui::startTrack(uint8_t track) {
   playback.track = track;
   playback.playing = true;
+  playback.error = StreamError::None;
   log_i("track %u/%u: %s", track + 1, playback.trackCount, playback.tracks[track].title);
-  // ponytail: blocks ~2s (TLS + server transcode start); errors handled in SPEC 03 step 6
-  if (!player.play(playback.tracks[track].id)) log_w("startTrack: play failed");
+  // ponytail: blocks ~2s (TLS + server transcode start). A failure is picked up by update().
+  player.play(playback.tracks[track].id, playback.tracks[track].durationSec);
 }
 
 uint16_t Ui::listCount() const {
@@ -410,7 +424,20 @@ void Ui::drawNowPlaying() {
   drawTruncated(playback.albumTitle, kPadX, kNpAlbumY, textW);
 
   drawPlayIcon();
+  drawError();
   drawProgress();
+}
+
+void Ui::drawError() {
+  lcd.fillRect(0, kNpErrorY, kScreenW, 16, kColorBg);
+  if (playback.error == StreamError::None) return;
+  char buf[32];
+  snprintf(buf, sizeof(buf), "Error: %s", streamErrorName(playback.error));
+  lcd.setFont(kFontSub);
+  lcd.setTextColor(kColorError);
+  lcd.setTextDatum(textdatum_t::top_center);
+  lcd.drawString(buf, kScreenW / 2, kNpErrorY);
+  lcd.setTextDatum(textdatum_t::top_left);
 }
 
 void Ui::drawPlayIcon() {
