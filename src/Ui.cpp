@@ -5,7 +5,6 @@
 #include <string.h>
 
 #include "Display.h"
-#include "FakeLibrary.h"
 #include "Theme.h"
 #include "WifiLink.h"
 
@@ -74,21 +73,6 @@ void Ui::boot() {
   }
   state.failed = LoadKind::None;
   state.artistSel = 0;
-
-  // ponytail: temporary boot dump of the first artist's albums and tracks, removed in step 8
-  if (lib.artistCount && client.fetchAlbums(lib, 0) == FetchResult::Ok) {
-    log_i("%s: %u albums", lib.artists[0].name, lib.albumCount);
-    for (uint8_t i = 0; i < lib.albumCount; i++) {
-      log_i("  %s (%u)", lib.albums[i].title, lib.albums[i].year);
-    }
-    if (lib.albumCount && client.fetchTracks(lib, 0) == FetchResult::Ok) {
-      log_i("%s: %u tracks", lib.albums[0].title, lib.trackCount);
-      for (uint8_t i = 0; i < lib.trackCount; i++) {
-        log_i("  %u. %s - %s (%u s)", i + 1, lib.tracks[i].title, lib.tracks[i].artist,
-              lib.tracks[i].durationSec);
-      }
-    }
-  }
   showList(Screen::ArtistList);
 }
 
@@ -115,23 +99,27 @@ void Ui::handleKey(char key) {
       if (state.screen == Screen::Status) {
         if (state.failed == LoadKind::Artists) boot();
       } else if (state.screen == Screen::ArtistList) {
-        // ponytail: temporary bridge to the fake albums until step 8 loads the real ones
-        state.albumSel = 0;
-        showList(Screen::AlbumList);
+        if (lib.artistCount) openArtist();
       } else if (state.screen == Screen::AlbumList) {
-        state.trackSel = 0;
-        showList(Screen::TrackList);
+        if (listFailed()) openArtist();  // retry
+        else if (lib.albumCount) openAlbum();
       } else if (state.screen == Screen::TrackList) {
-        loadAlbum(state.albumSel);
-        startTrack(state.trackSel);
-        showNowPlaying();
+        if (listFailed()) {
+          openAlbum();  // retry
+        } else if (lib.trackCount) {
+          loadAlbum();
+          startTrack(state.trackSel);
+          showNowPlaying();
+        }
       }
       break;
     case 'a':
       if (state.screen == Screen::AlbumList) {
+        state.failed = LoadKind::None;
         showList(Screen::ArtistList);
       } else if (state.screen == Screen::TrackList) {
-        showList(Screen::AlbumList);
+        state.failed = LoadKind::None;
+        showList(Screen::AlbumList);  // albums stay loaded: no fetch
       } else if (state.screen == Screen::NowPlaying) {
         // Back to the list Now Playing was opened from; playback continues
         showList(npReturn);
@@ -203,11 +191,65 @@ void Ui::showNowPlaying() {
   drawNowPlaying();
 }
 
-void Ui::loadAlbum(uint8_t album) {
-  const FakeAlbum& src = kLibrary[album];
-  strlcpy(playback.albumTitle, src.title, sizeof(playback.albumTitle));
-  playback.trackCount = src.trackCount;
-  memcpy(playback.tracks, src.tracks, src.trackCount * sizeof(Track));
+void Ui::openArtist() {
+  state.screen = Screen::AlbumList;
+  state.failed = LoadKind::None;
+  if (lib.albumsOf != state.artistSel) {
+    drawHeader(lib.artists[state.artistSel].name);
+    drawListMessage("Loading...", false);
+    const FetchResult result = client.fetchAlbums(lib, state.artistSel);
+    log_i("getArtist: %s, %u albums", fetchResultName(result), lib.albumCount);
+    if (result != FetchResult::Ok) {
+      lib.albumCount = 0;
+      lib.albumsOf = -1;  // nothing valid loaded: next open fetches again
+      state.failed = LoadKind::Albums;
+      loadError = result;
+    }
+    state.albumSel = 0;
+  }
+  showList(Screen::AlbumList);
+}
+
+void Ui::openAlbum() {
+  state.screen = Screen::TrackList;
+  state.failed = LoadKind::None;
+  drawHeader(lib.albums[state.albumSel].title);
+  drawListMessage("Loading...", false);
+  const FetchResult result = client.fetchTracks(lib, state.albumSel);
+  log_i("getAlbum: %s, %u tracks", fetchResultName(result), lib.trackCount);
+  if (result != FetchResult::Ok) {
+    lib.trackCount = 0;
+    state.failed = LoadKind::Tracks;
+    loadError = result;
+  }
+  state.trackSel = 0;
+  showList(Screen::TrackList);
+}
+
+bool Ui::listFailed() const {
+  return (state.screen == Screen::AlbumList && state.failed == LoadKind::Albums) ||
+         (state.screen == Screen::TrackList && state.failed == LoadKind::Tracks);
+}
+
+void Ui::drawListMessage(const char* message, bool retry) {
+  marquee.text = nullptr;
+  lcd.fillRect(0, kHeaderH, kScreenW, kScreenH - kHeaderH, kColorBg);
+  const int16_t cy = kListTop + (kScreenH - kListTop) / 2;
+  lcd.setTextDatum(textdatum_t::middle_center);
+  lcd.setFont(kFontTitle);
+  lcd.setTextColor(kColorText);
+  lcd.drawString(message, kScreenW / 2, cy);
+  if (retry) {
+    lcd.setFont(kFontSub);
+    lcd.setTextColor(kColorTextDim);
+    lcd.drawString("d: retry  a: back", kScreenW / 2, cy + 28);
+  }
+}
+
+void Ui::loadAlbum() {
+  strlcpy(playback.albumTitle, lib.albums[state.albumSel].title, sizeof(playback.albumTitle));
+  playback.trackCount = lib.trackCount;
+  memcpy(playback.tracks, lib.tracks, lib.trackCount * sizeof(Track));
   playback.loaded = true;
 }
 
@@ -221,8 +263,8 @@ void Ui::startTrack(uint8_t track) {
 uint16_t Ui::listCount() const {
   switch (state.screen) {
     case Screen::ArtistList: return lib.artistCount;
-    case Screen::AlbumList: return kLibraryCount;
-    case Screen::TrackList: return kLibrary[state.albumSel].trackCount;
+    case Screen::AlbumList: return lib.albumCount;
+    case Screen::TrackList: return lib.trackCount;
     default: return 0;
   }
 }
@@ -275,10 +317,19 @@ void Ui::drawHeader(const char* title) {
 }
 
 void Ui::drawList() {
-  const char* header = state.screen == Screen::ArtistList  ? "Artists"
-                       : state.screen == Screen::AlbumList ? "Albums"
-                                                           : kLibrary[state.albumSel].title;
+  const char* header = "Artists";
+  if (state.screen == Screen::AlbumList && lib.albumsOf >= 0) {
+    header = lib.artists[lib.albumsOf].name;
+  } else if (state.screen == Screen::AlbumList) {
+    header = lib.artists[state.artistSel].name;  // load failed: nothing loaded yet
+  } else if (state.screen == Screen::TrackList) {
+    header = lib.albums[state.albumSel].title;
+  }
   drawHeader(header);
+  if (listFailed()) {
+    drawListMessage(errorMessage(loadError), true);
+    return;
+  }
   // Each row paints its own background, so only the area below the last row is cleared (no flicker)
   const uint16_t count = listCount();
   uint16_t i = state.listTop;
@@ -288,7 +339,6 @@ void Ui::drawList() {
 }
 
 void Ui::drawRow(uint16_t index) {
-  const FakeAlbum& album = kLibrary[state.albumSel];
   const char* title;
   const char* sub;
   char subBuf[24];
@@ -299,10 +349,13 @@ void Ui::drawRow(uint16_t index) {
     title = artist.name;
     sub = subBuf;
   } else if (state.screen == Screen::AlbumList) {
-    title = kLibrary[index].title;
-    sub = kLibrary[index].artist;
+    const Album& album = lib.albums[index];
+    if (album.year) snprintf(subBuf, sizeof(subBuf), "%u", album.year);
+    else subBuf[0] = '\0';
+    title = album.title;
+    sub = subBuf;
   } else {
-    const Track& track = album.tracks[index];
+    const Track& track = lib.tracks[index];
     char time[8];
     formatTime(time, sizeof(time), track.durationSec);
     snprintf(subBuf, sizeof(subBuf), "%u. %s", index + 1, time);

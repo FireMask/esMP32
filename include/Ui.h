@@ -39,7 +39,11 @@ private:
   void showStatus(const char* message, bool retry);
   void showList(Screen screen);  // switch to a list screen, keeping its selection in view
   void showNowPlaying();
-  void loadAlbum(uint8_t album);  // copy a browsed album into playback
+  void openArtist();  // album list of the selected artist; fetches unless already loaded
+  void openAlbum();   // track list of the selected album; always fetches
+  bool listFailed() const;  // the current list's load failed and shows "d: retry"
+  void drawListMessage(const char* message, bool retry);  // centered in the list area
+  void loadAlbum();  // copy the browsed album (lib.tracks) into playback
   void startTrack(uint8_t track);  // play a track of the copied album from 0:00
   void skipTrack(int8_t delta);  // n / b: stays within the album
 
@@ -60,6 +64,7 @@ private:
   UiState state;
   Playback playback;
   NavidromeClient client;
+  FetchResult loadError = FetchResult::Ok;  // why the failed list load failed
   Library lib;
   Screen npReturn = Screen::TrackList;  // where `a` on Now Playing goes back to
   lgfx::LGFX_Sprite progressStrip;  // progress bar + times, pushed as one strip
