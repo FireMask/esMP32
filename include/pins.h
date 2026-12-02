@@ -1,0 +1,12 @@
+#pragma once
+
+#include <stdint.h>
+
+// Waveshare ESP32-C6-LCD-1.47 pins: https://docs.waveshare.com/ESP32-C6-LCD-1.47
+constexpr int8_t kPinLcdSclk = 7;
+constexpr int8_t kPinLcdMosi = 6;
+constexpr int8_t kPinLcdMiso = 5;  // shared with SD
+constexpr int8_t kPinLcdDc = 15;
+constexpr int8_t kPinLcdCs = 14;
+constexpr int8_t kPinLcdRst = 21;
+constexpr int8_t kPinLcdBl = 22;
