@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "AudioPlayer.h"
 #include "Display.h"
 #include "Theme.h"
 #include "WifiLink.h"
@@ -36,6 +37,7 @@ constexpr int16_t kNpArtistY = 94;
 constexpr int16_t kNpAlbumY = 118;
 constexpr int16_t kNpIconCy = 190;
 constexpr int16_t kNpIconR = 30;
+constexpr int16_t kNpErrorY = 230;  // between the play icon and the bar
 constexpr int16_t kNpBarY = 256;
 constexpr int16_t kNpBarH = 6;
 constexpr int16_t kNpTimeY = 268;
@@ -47,7 +49,8 @@ constexpr uint32_t kMarqueePauseMs = 1500;   // hold at the start of each loop s
 constexpr int16_t kNpStripH = kNpTimeY + 16 - kNpBarY;  // bar + time row
 }  // namespace
 
-Ui::Ui(Display& lcd) : lcd(lcd), progressStrip(&lcd), marqueeStrip(&lcd) {}
+Ui::Ui(Display& lcd, AudioPlayer& player)
+    : lcd(lcd), player(player), progressStrip(&lcd), marqueeStrip(&lcd) {}
 
 void Ui::begin() {
   progressStrip.setColorDepth(16);
@@ -95,6 +98,7 @@ void Ui::handleKey(char key) {
   switch (key) {
     case 'w': moveSelection(-1); break;
     case 's': moveSelection(1); break;
+    case 'i': player.logStats("stats"); break;  // on demand, any screen
     case 'd':
       if (state.screen == Screen::Status) {
         if (state.failed == LoadKind::Artists) boot();
@@ -127,7 +131,13 @@ void Ui::handleKey(char key) {
       break;
     case 'p':
       if (state.screen == Screen::NowPlaying) {
-        playback.playing = !playback.playing;  // update() keeps lastTickMs fresh, so no jump on resume
+        if (playback.error != StreamError::None) {
+          startTrack(playback.track);  // after an error, `p` retries the track from 0:00
+          drawNowPlaying();
+          break;
+        }
+        playback.playing = !playback.playing;
+        player.setPaused(!playback.playing);
         drawPlayIcon();
       } else if (playback.loaded) {
         showNowPlaying();
@@ -145,6 +155,7 @@ void Ui::skipTrack(int8_t delta) {
   const bool wasPlaying = playback.playing;
   startTrack(next);
   playback.playing = wasPlaying;  // skipping keeps play/pause as it was
+  player.setPaused(!wasPlaying);
   if (state.screen == Screen::NowPlaying) drawNowPlaying();
 }
 
@@ -157,22 +168,27 @@ void Ui::update() {
   }
 
   if (!playback.loaded) return;
-  if (playback.playing) playback.posMs += now - playback.lastTickMs;  // unsigned: overflow-safe
-  playback.lastTickMs = now;
-
-  const uint32_t totalMs = playback.tracks[playback.track].durationSec * 1000UL;
-  if (playback.posMs >= totalMs) {
-    if (playback.track + 1 < playback.trackCount) {
+  // Playing but the player stopped: an error, or the track ended
+  if (playback.playing && !player.isRunning()) {
+    if (player.error() != StreamError::None) {
+      playback.error = player.error();  // stop here, no auto-advance: failures stay visible
+      playback.playing = false;
+      if (state.screen == Screen::NowPlaying) {
+        drawPlayIcon();
+        drawError();
+      }
+    } else if (playback.track + 1 < playback.trackCount) {
       startTrack(playback.track + 1);  // auto-advance
       if (state.screen == Screen::NowPlaying) drawNowPlaying();
     } else {
-      // End of album: stop paused at the end of the last track
-      playback.posMs = totalMs;
+      // End of album: stop paused where the last track ended
       playback.playing = false;
       if (state.screen == Screen::NowPlaying) drawPlayIcon();
     }
   }
-  if (state.screen == Screen::NowPlaying && playback.posMs / 1000 != drawnSec) drawProgress();
+  const uint32_t totalMs = playback.tracks[playback.track].durationSec * 1000UL;
+  const uint32_t sec = min(player.positionMs(), totalMs) / 1000;  // same clamp as drawProgress()
+  if (state.screen == Screen::NowPlaying && sec != drawnSec) drawProgress();
 }
 
 void Ui::showList(Screen screen) {
@@ -256,8 +272,10 @@ void Ui::loadAlbum() {
 void Ui::startTrack(uint8_t track) {
   playback.track = track;
   playback.playing = true;
-  playback.posMs = 0;
-  playback.lastTickMs = millis();
+  playback.error = StreamError::None;
+  log_i("track %u/%u: %s", track + 1, playback.trackCount, playback.tracks[track].title);
+  // ponytail: blocks ~2s (TLS + server transcode start). A failure is picked up by update().
+  player.play(playback.tracks[track].id, playback.tracks[track].durationSec);
 }
 
 uint16_t Ui::listCount() const {
@@ -407,7 +425,20 @@ void Ui::drawNowPlaying() {
   drawTruncated(playback.albumTitle, kPadX, kNpAlbumY, textW);
 
   drawPlayIcon();
+  drawError();
   drawProgress();
+}
+
+void Ui::drawError() {
+  lcd.fillRect(0, kNpErrorY, kScreenW, 16, kColorBg);
+  if (playback.error == StreamError::None) return;
+  char buf[32];
+  snprintf(buf, sizeof(buf), "Error: %s", streamErrorName(playback.error));
+  lcd.setFont(kFontSub);
+  lcd.setTextColor(kColorError);
+  lcd.setTextDatum(textdatum_t::top_center);
+  lcd.drawString(buf, kScreenW / 2, kNpErrorY);
+  lcd.setTextDatum(textdatum_t::top_left);
 }
 
 void Ui::drawPlayIcon() {
@@ -428,8 +459,9 @@ void Ui::drawProgress() {
   const Track& track = playback.tracks[playback.track];
   const uint32_t totalMs = track.durationSec * 1000UL;
   const int16_t barW = kScreenW - 2 * kPadX;
-  const int16_t fillW = totalMs ? (int64_t)barW * playback.posMs / totalMs : 0;
-  drawnSec = playback.posMs / 1000;
+  const uint32_t posMs = min(player.positionMs(), totalMs);  // durations are rounded
+  const int16_t fillW = totalMs ? (int64_t)barW * posMs / totalMs : 0;
+  drawnSec = posMs / 1000;
 
   // Bar + times are drawn off-screen in a strip sprite, then pushed at once (no flicker)
   progressStrip.fillScreen(kColorBg);

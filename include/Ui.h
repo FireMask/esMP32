@@ -9,6 +9,7 @@
 #include "Playback.h"
 #include "UiState.h"
 
+class AudioPlayer;
 class Display;
 
 // Horizontal scroll of one title too wide for the screen (selected row or Now Playing title)
@@ -24,7 +25,7 @@ struct Marquee {
 
 class Ui {
 public:
-  explicit Ui(Display& lcd);
+  Ui(Display& lcd, AudioPlayer& player);
   void begin();  // connect and draw the first screen (blocks during boot)
   void handleKey(char key);
   void update();  // call every loop(): advances playback, repaints what changed
@@ -52,6 +53,7 @@ private:
   void drawRow(uint16_t index);
   void drawNowPlaying();
   void drawPlayIcon();
+  void drawError();  // error line under the play icon, blank when there's no error
   void drawProgress();
   // Scroll text in the title line at y if it's wider than the screen; otherwise stop any marquee
   void startMarquee(const char* text, const lgfx::IFont* font, int16_t y, uint16_t fg,
@@ -61,6 +63,7 @@ private:
   void drawTruncated(const char* text, int16_t x, int16_t y, int16_t maxW);
 
   Display& lcd;
+  AudioPlayer& player;
   UiState state;
   Playback playback;
   NavidromeClient client;

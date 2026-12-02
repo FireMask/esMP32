@@ -1,11 +1,13 @@
 #include <Arduino.h>
 
 #include "Ascii.h"
+#include "AudioPlayer.h"
 #include "Display.h"
 #include "Ui.h"
 
 Display lcd;
-Ui ui(lcd);
+AudioPlayer player;
+Ui ui(lcd, player);
 
 void setup() {
   Serial.begin(115200);
@@ -14,11 +16,15 @@ void setup() {
   lcd.init();
   lcd.setBrightness(200);
   ui.begin();
+  player.begin();
   log_i("Free heap: %u bytes", ESP.getFreeHeap());
 }
 
 void loop() {
+  const uint32_t start = millis();
   // Non-blocking: one char per key, no Enter needed
   while (Serial.available()) ui.handleKey(Serial.read());
   ui.update();
+  player.loop();
+  player.recordLoop(start);
 }
