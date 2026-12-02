@@ -23,7 +23,7 @@ struct Marquee {
 class Ui {
 public:
   explicit Ui(Display& lcd);
-  void begin();  // draw the initial screen
+  void begin();  // connect and draw the first screen (blocks during boot)
   void handleKey(char key);
   void update();  // call every loop(): advances playback, repaints what changed
 
@@ -32,6 +32,8 @@ private:
   uint8_t listCount() const;
   uint8_t& listSel();
   void moveSelection(int8_t delta);
+  void boot();  // WiFi connect, then the first list; on failure shows the error with retry
+  void showStatus(const char* message, bool retry);
   void showList(Screen screen);  // switch to a list screen, keeping its selection in view
   void showNowPlaying();
   void startTrack(uint8_t album, uint8_t track);

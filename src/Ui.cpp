@@ -7,6 +7,7 @@
 #include "Display.h"
 #include "FakeLibrary.h"
 #include "Theme.h"
+#include "WifiLink.h"
 
 namespace {
 const lgfx::IFont* const kFontHeader = &fonts::FreeSansBold9pt7b;
@@ -45,8 +46,33 @@ void Ui::begin() {
   progressStrip.createSprite(kScreenW, kNpStripH);  // ~9.6 KB, allocated once
   marqueeStrip.setColorDepth(16);
   marqueeStrip.createSprite(kScreenW - 2 * kPadX, kMarqueeH);  // ~6 KB, allocated once
+  boot();
+}
+
+void Ui::boot() {
+  showStatus("Connecting WiFi...", false);
+  if (!wifiConnect(15000)) {
+    state.failed = LoadKind::Artists;  // boot load: retry redoes the whole boot
+    showStatus("No WiFi", true);
+    return;
+  }
+  state.failed = LoadKind::None;
+  showList(Screen::AlbumList);
+}
+
+void Ui::showStatus(const char* message, bool retry) {
+  state.screen = Screen::Status;
+  marquee.text = nullptr;
   lcd.fillScreen(kColorBg);
-  drawList();
+  lcd.setTextDatum(textdatum_t::middle_center);
+  lcd.setFont(kFontTitle);
+  lcd.setTextColor(kColorText);
+  lcd.drawString(message, kScreenW / 2, kScreenH / 2);
+  if (retry) {
+    lcd.setFont(kFontSub);
+    lcd.setTextColor(kColorTextDim);
+    lcd.drawString("d: retry", kScreenW / 2, kScreenH / 2 + 28);
+  }
 }
 
 void Ui::handleKey(char key) {
@@ -54,7 +80,9 @@ void Ui::handleKey(char key) {
     case 'w': moveSelection(-1); break;
     case 's': moveSelection(1); break;
     case 'd':
-      if (state.screen == Screen::AlbumList) {
+      if (state.screen == Screen::Status) {
+        if (state.failed == LoadKind::Artists) boot();
+      } else if (state.screen == Screen::AlbumList) {
         state.trackSel = 0;
         showList(Screen::TrackList);
       } else if (state.screen == Screen::TrackList) {
@@ -154,7 +182,7 @@ uint8_t& Ui::listSel() {
 }
 
 void Ui::moveSelection(int8_t delta) {
-  if (state.screen == Screen::NowPlaying) return;
+  if (state.screen == Screen::NowPlaying || state.screen == Screen::Status) return;
   uint8_t& sel = listSel();
   const int16_t next = sel + delta;
   if (next < 0 || next >= listCount()) return;  // no wrap-around

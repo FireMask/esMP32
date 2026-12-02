@@ -2,4 +2,4 @@
 
 #include <stdint.h>
 
-enum class Screen : uint8_t { AlbumList, TrackList, NowPlaying };
+enum class Screen : uint8_t { Status, AlbumList, TrackList, NowPlaying };
