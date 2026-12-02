@@ -2,8 +2,10 @@
 
 #include "Display.h"
 #include "FakeLibrary.h"
+#include "Ui.h"
 
 Display lcd;
+Ui ui(lcd);
 
 void printLibrary() {
   for (uint8_t a = 0; a < kLibraryCount; a++) {
@@ -22,11 +24,9 @@ void setup() {
   while (!Serial && millis() < 2000) {}  // USB CDC reconnects after reset; don't lose boot output
   lcd.init();
   lcd.setBrightness(200);
-  lcd.fillScreen(TFT_RED);
+  ui.begin();
   printLibrary();
+  Serial.printf("Free heap: %u bytes\n", ESP.getFreeHeap());
 }
 
-void loop() {
-  Serial.println("esMP32 alive");
-  delay(1000);
-}
+void loop() {}
