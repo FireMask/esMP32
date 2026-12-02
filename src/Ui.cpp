@@ -98,6 +98,7 @@ void Ui::handleKey(char key) {
   switch (key) {
     case 'w': moveSelection(-1); break;
     case 's': moveSelection(1); break;
+    case 'i': player.logStats("stats"); break;  // on demand, any screen
     case 'd':
       if (state.screen == Screen::Status) {
         if (state.failed == LoadKind::Artists) boot();

@@ -2,6 +2,8 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <driver/i2s_common.h>
+#include <esp_attr.h>
 
 #include <AudioFileSourcePROGMEM.h>
 
@@ -12,7 +14,26 @@
 namespace {
 constexpr uint32_t kEarlyEndMarginMs = 5000;  // ended this much before durationSec = dropped
 uint8_t streamBuffer[kStreamBufferBytes];  // static: allocated once, never on the heap
+
+// ISR: the send queue overflowed = the decoder didn't refill DMA in time (underrun)
+bool IRAM_ATTR onSendOverflow(i2s_chan_handle_t, i2s_event_data_t*, void* ctx) {
+  static_cast<CountingI2S*>(ctx)->underruns++;
+  return false;  // no higher-priority task woken
+}
 }  // namespace
+
+bool CountingI2S::begin() {
+  if (!AudioOutputI2S::begin()) return false;
+  // Callbacks register only while the channel is stopped
+  i2s_event_callbacks_t cbs = {};
+  cbs.on_send_q_ovf = onSendOverflow;
+  i2s_channel_disable(_tx_handle);
+  if (i2s_channel_register_event_callback(_tx_handle, &cbs, this) != ESP_OK) {
+    log_w("I2S: underrun callback not registered");
+  }
+  i2s_channel_enable(_tx_handle);
+  return true;
+}
 
 void AudioPlayer::begin() {
   out.SetPinout(kPinI2sBck, kPinI2sLck, kPinI2sDin);
@@ -37,6 +58,12 @@ void AudioPlayer::smokeTest() {
 }
 
 bool AudioPlayer::play(const char* trackId, uint16_t durationSec) {
+  const uint16_t failures = st.failures;
+  st = StreamStats{};  // per track; failures carry over
+  st.failures = failures;
+  st.startMs = millis();
+  st.minFreeHeap = ESP.getFreeHeap();
+  nextStatsMs = st.startMs + kStatsIntervalMs;
   const uint32_t stopStart = millis();
   stop();
   if (millis() - stopStart > 100) log_w("play: stopping previous track took %lu ms", millis() - stopStart);
@@ -85,8 +112,46 @@ void AudioPlayer::setPaused(bool p) {
   paused = p;
 }
 
+void AudioPlayer::recordLoop(uint32_t loopStartMs) {
+  if (!running || (int32_t)(st.startMs - loopStartMs) >= 0) return;
+  const uint32_t ms = millis() - loopStartMs;
+  if (ms > st.maxLoopMs) st.maxLoopMs = ms;
+}
+
+void AudioPlayer::sampleStats() {
+  if (out.samples) st.firstAudioMs = out.firstSampleMs;
+  st.underruns = out.underruns;
+  st.bytesIn = src.getPos();
+  if (buffer) st.bufferFillPct = buffer->getFillLevel() * 100 / kStreamBufferBytes;
+  const uint32_t heap = ESP.getFreeHeap();
+  if (heap < st.minFreeHeap) st.minFreeHeap = heap;
+}
+
+void AudioPlayer::logStats(const char* tag) const {
+  const uint32_t elapsed = millis() - st.startMs;
+  // Average since play(), pauses included; bits/ms = kbit/s
+  const uint32_t kbps = elapsed ? (uint64_t)st.bytesIn * 8 / elapsed : 0;
+  const uint32_t pos = positionMs() / 1000;
+  log_i("%s: pos %lu:%02lu underruns %lu buf %u%% %lu kbps heap %u min %lu loop max %lu ms "
+        "ttfa %ld ms fails %u",
+        tag, pos / 60, pos % 60, st.underruns, st.bufferFillPct, kbps, ESP.getFreeHeap(),
+        st.minFreeHeap, st.maxLoopMs, st.firstAudioMs ? (long)(st.firstAudioMs - st.startMs) : -1L,
+        st.failures);
+}
+
+void AudioPlayer::endTrack() {
+  sampleStats();
+  logStats("summary");
+  stop();
+}
+
 void AudioPlayer::loop() {
   if (!running) return;
+  sampleStats();
+  if ((int32_t)(millis() - nextStatsMs) >= 0) {
+    nextStatsMs += kStatsIntervalMs;
+    logStats("stats");
+  }
   if (paused) {
     // No auto-clear on the I2S channel: without fresh samples DMA would loop the last
     // buffers as a buzz, so keep it topped up with uncounted silence
@@ -106,8 +171,8 @@ void AudioPlayer::loop() {
     log_w("play: ended at %lu of %lu ms", positionMs(), expectedMs);
     fail(StreamError::Connect);  // server/connection closed early
   } else {
-    log_i("play: track ended at byte %lu, heap %u", src.getPos(), ESP.getFreeHeap());
-    stop();
+    log_i("play: track ended at byte %lu", src.getPos());
+    endTrack();
   }
 }
 
@@ -115,5 +180,9 @@ void AudioPlayer::fail(StreamError e) {
   err = e;
   st.failures++;
   log_e("play: %s error at %lu ms (failures: %u)", streamErrorName(e), positionMs(), st.failures);
-  stop();
+  if (running) {
+    endTrack();  // summary for the failed track
+  } else {
+    stop();
+  }
 }

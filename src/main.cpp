@@ -21,8 +21,10 @@ void setup() {
 }
 
 void loop() {
+  const uint32_t start = millis();
   // Non-blocking: one char per key, no Enter needed
   while (Serial.available()) ui.handleKey(Serial.read());
   ui.update();
   player.loop();
+  player.recordLoop(start);
 }
