@@ -77,7 +77,7 @@ enum class StreamError : uint8_t { None, Connect, Http, Tls, Decode };
 class AudioPlayer {
 public:
   void begin();                       // I2S init, allocate buffer once
-  bool play(const char* trackId);     // opens stream; false + error on failure
+  bool play(const char* trackId, uint16_t durationSec);  // opens stream; false + error on failure
   void stop();
   void setPaused(bool paused);
   void loop();                        // baseline mode: called from main loop; task mode: from task
@@ -151,6 +151,9 @@ Record for each: underruns, min free heap, avg kbps, TTFA, max loop ms, and fail
 - **No:** blocking fetches while playing, or pause-fetch-resume. They hide the problem instead of measuring it.
 - **Yes:** pause keeps the connection open; if it dropped, resume restarts from 0. Simple. Exact resume needs Range/`timeOffset` and goes in a later spec.
 - **Yes:** stop and show an error on stream failure. Failures stay visible during a perf test.
+- **Yes:** `play()` takes `durationSec` (changed during step 6). HTTP/1.0 streams end with the server closing the socket, so a dropped connection looks like a normal end; ending >5s short of the duration counts as `StreamError::Connect`. Keeps all error detection in `AudioPlayer`.
+- **No:** `Ui` detecting early ends and reporting them back to the player. Splits error logic across two classes.
+- **Yes:** `p` on Now Playing after an error retries the track from 0:00 (added during step 6). Otherwise `p` would auto-advance past the failed track.
 - **No:** auto-advance on error. It would hide failures.
 - **Yes:** position from samples written to I2S. Accurate, and it freezes on underrun so stalls are visible.
 - **No:** `millis()` position. It drifts from the audio and hides stalls.

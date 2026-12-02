@@ -43,6 +43,7 @@ bool AudioPlayer::play(const char* trackId, uint16_t durationSec) {
   out.samples = 0;  // position reads 0:00 while connecting
   err = StreamError::None;
   expectedMs = durationSec * 1000UL;
+  if (trackId != this->trackId) strlcpy(this->trackId, trackId, sizeof(this->trackId));
   char url[320];
   if (!client.streamUrl(trackId, url, sizeof(url))) {
     fail(StreamError::Connect);
@@ -75,6 +76,12 @@ void AudioPlayer::stop() {
 }
 
 void AudioPlayer::setPaused(bool p) {
+  if (!p && paused && running && !src.isOpen()) {
+    // ponytail: restarts from 0:00; resuming at the same spot needs Range/timeOffset (later spec)
+    log_w("play: connection dropped while paused at %lu ms, restarting track", positionMs());
+    play(trackId, expectedMs / 1000);  // clears paused; a failure shows up as error()
+    return;
+  }
   paused = p;
 }
 

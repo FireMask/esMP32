@@ -8,6 +8,7 @@
 
 #include "HttpsStreamSource.h"
 #include "NavidromeClient.h"
+#include "StorageLimits.h"
 #include "StreamError.h"
 #include "StreamStats.h"
 
@@ -37,7 +38,9 @@ public:
   // tells a dropped connection (server closes early) from a normal end of track.
   bool play(const char* trackId, uint16_t durationSec);
   void stop();
-  void setPaused(bool paused);     // decoder idles, I2S gets silence; connection stays open
+  // Decoder idles, I2S gets silence; connection stays open. Resuming after the server
+  // dropped it restarts the track from 0:00 (blocks like play()).
+  void setPaused(bool paused);
   void loop();                     // baseline mode: call from the main loop
   bool isRunning() const { return running; }  // false after track end, error or stop
   StreamError error() const { return err; }    // None after a normal end
@@ -56,6 +59,7 @@ private:
   bool running = false;
   bool paused = false;
   uint32_t expectedMs = 0;  // track duration from Navidrome, 0 = unknown
+  char trackId[kIdLen] = "";  // current track, for restart after a pause drop
   StreamError err = StreamError::None;
   StreamStats st;
 };
