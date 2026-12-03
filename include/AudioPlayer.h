@@ -6,7 +6,7 @@
 #include <optional>
 
 #include <AudioFileSourceBuffer.h>
-#include <AudioGeneratorMP3.h>
+#include <AudioGeneratorMP3a.h>
 #include <AudioOutputI2S.h>
 
 #include "HttpsStreamSource.h"
@@ -81,7 +81,7 @@ private:
   HttpsStreamSource src;
   std::optional<AudioFileSourceBuffer> buffer;  // rebuilt per track (close() drops its buffer)
   CountingI2S out;
-  AudioGeneratorMP3 mp3;
+  AudioGeneratorMP3a mp3;  // Helix; replaced libmad in SPEC 04
   std::atomic<bool> running{false};
   bool paused = false;  // as applied by the pipeline
   uint32_t expectedMs = 0;  // track duration from Navidrome, 0 = unknown

@@ -107,6 +107,7 @@ void AudioPlayer::smokeTest() {
         ESP.getFreeHeap());
   while (mp3.isRunning() && mp3.loop()) {}
   mp3.stop();
+  out.stop();  // Helix stop() skips the output after a natural end; I2S must be freed for the next begin()
   log_i("Smoke test: done in %lu ms (expect ~2010)", millis() - start);
 }
 
@@ -149,7 +150,8 @@ bool AudioPlayer::doPlay(const char* trackId, uint16_t durationSec) {
 }
 
 void AudioPlayer::stop() {
-  if (running) mp3.stop();  // frees decoder buffers even after a natural end (isRunning() is false then)
+  if (running) mp3.stop();
+  out.stop();  // Helix stop() is a no-op after a natural end, leaving the only I2S channel allocated
   src.close();
   buffer.reset();
   running = false;
@@ -220,6 +222,7 @@ void AudioPlayer::step() {
   }
   const uint32_t t0 = micros();
   const bool more = mp3.loop();
+  buffer->loop();  // Helix never calls file->loop() (libmad did), so top up the stream buffer here
   const uint32_t us = micros() - t0;
   st.decodeUsTotal += us;
   st.decodeCalls++;

@@ -115,3 +115,24 @@ Each one of those, if it lands, goes in its own spec.
 ## Results
 
 _Filled in during implementation (steps 2, 4, 6–8)._
+
+Boot: CPU 160 MHz, free heap 205 KB.
+
+**Step 2 — libmad reference** (2026-12-02, baseline mode, `-Os`, 192 kbps, RSSI -35 dBm, first artist / first album / first track, 2:00 played):
+
+| Decoder | Flags | Kbps | Dec avg (µs) | Dec max (µs) | Decode CPU % | Underruns (2:00) | Min free heap | TTFA (ms) |
+|---|---|---|---|---|---|---|---|---|
+| libmad | `-Os` | 185 | 998 | 1,760,626 | 98 | 5 | 105,184 | 2223 |
+
+- Decode CPU % sits at 98%, so libmad uses almost all of real time. That's consistent with SPEC 03 (~1.4 underruns/min there, 2.5/min here).
+- `mp3.loop()` also pulls from the HTTPS source, so the decode time includes TLS decrypt and the buffer copies, not only libmad.
+- The 1.76 s max is the first call (stream sync and initial decode, the CPU % reads 102% at 0:02). It stays fixed afterwards.
+
+**Step 3 — Helix switch check** (2026-12-03, baseline, `-Os`, RSSI -60 dBm):
+
+- Smoke clip OK (2045 ms). Track 1 (4:52) decoded to the end, and auto-advance to track 2 worked. No crash.
+- Free heap at boot 175 KB vs 205 KB with libmad: Helix holds ~30 KB permanently (it allocates in its constructor). Min free heap while streaming 103.7 KB.
+- First pass: 92 underruns in 4:52 (19/min), decode CPU 99%, dec avg/max 1126/66031 µs, loop max 75 ms (libmad: 835 ms).
+- Two Helix vs libmad differences needed fixes in `AudioPlayer`:
+  - `AudioGeneratorMP3a::stop()` is a no-op after a natural end, so the I2S channel was never freed. The next `begin()` hit `i2s_new_channel` "no available channel" and reset the board. Fix: `out.stop()` after `mp3.stop()`.
+  - Helix never calls `file->loop()`, so the 32 KB buffer was never topped up in the background. It drained and the stream stalled. Fix: `buffer->loop()` after each `mp3.loop()`, inside the timed region.
