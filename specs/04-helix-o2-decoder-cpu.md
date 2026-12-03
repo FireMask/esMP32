@@ -153,3 +153,5 @@ RSSI: baseline A -35, B -75 dBm. Task A -63, B -57 dBm.
 - Baseline B: 10/10 fetches OK, but audio stops during each fetch, the same as SPEC 03.
 - Task B: audio keeps playing, but the UI starves. Keys are handled tens of seconds late, only 2 fetches started in ~80 s of browsing, and both failed with a TLS handshake error (`-80`). Min heap 45 KB with two TLS sessions.
 - Dec avg is ~13 ms in task mode vs ~1 ms in baseline. The task sleeps between calls, so each `mp3.loop()` decodes several frames to refill DMA. Calls are fewer and longer, which is why only the CPU % compares across modes.
+
+**Step 5 — `-O2`:** flash 1,494,024 → 1,541,066 bytes (+47 KB, 46.1% of the app partition), static RAM unchanged (136,660). The verbose build shows `-O2` and no `-Os` on both project and library objects. No new warnings: the four `-Wvolatile` warnings were there before SPEC 04.
