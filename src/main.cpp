@@ -17,7 +17,7 @@ void setup() {
   lcd.setBrightness(200);
   ui.begin();
   player.begin();
-  log_i("Free heap: %u bytes", ESP.getFreeHeap());
+  log_i("Free heap: %u bytes, CPU %lu MHz", ESP.getFreeHeap(), getCpuFrequencyMhz());
 }
 
 void loop() {

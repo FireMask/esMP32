@@ -12,4 +12,7 @@ struct StreamStats {
   uint32_t maxLoopMs = 0;     // longest main-loop iteration
   uint8_t bufferFillPct = 0;  // last sample
   uint16_t failures = 0;      // stream errors this session (not reset per track)
+  uint64_t decodeUsTotal = 0; // sum of time spent inside mp3.loop()
+  uint32_t decodeCalls = 0;   // mp3.loop() calls; avg = decodeUsTotal / decodeCalls
+  uint32_t decodeMaxUs = 0;   // longest single mp3.loop() call
 };
