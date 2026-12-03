@@ -136,3 +136,20 @@ Boot: CPU 160 MHz, free heap 205 KB.
 - Two Helix vs libmad differences needed fixes in `AudioPlayer`:
   - `AudioGeneratorMP3a::stop()` is a no-op after a natural end, so the I2S channel was never freed. The next `begin()` hit `i2s_new_channel` "no available channel" and reset the board. Fix: `out.stop()` after `mp3.stop()`.
   - Helix never calls `file->loop()`, so the 32 KB buffer was never topped up in the background. It drained and the stream stalled. Fix: `buffer->loop()` after each `mp3.loop()`, inside the timed region.
+
+**Measurement step 1 — Helix, 192 kbps, `-Os`** (2026-12-03, same album as step 2, protocol driven over serial by script):
+
+| Protocol | Mode | Underruns | Min free heap | Avg kbps | TTFA (ms) | Max loop (ms) | Dec avg/max (µs) | Decode CPU % | Failures |
+|---|---|---|---|---|---|---|---|---|---|
+| A idle 10 min | baseline | 294 (9:51 played) | 102,056 | 183 | 2993 / 2849 | 76 | 1096 / 75,328 | 99 | 0 |
+| B browsing | baseline | 2178 in 1:49 | 104,176 | 146 | 2729 | 3223 | 1042 / 65,285 | 99 | 0 |
+| A idle 10 min | task | 355 (9:51 played) | 92,940 | 183 | 2620 / 2703 | 338 | 13,087 / 70,248 | 98 | 0 |
+| B browsing | task | 97 in 2:16 | 45,376 | 182 | 2624 | 1822 | 14,139 / 62,398 | 98 | 0 |
+
+RSSI: baseline A -35, B -75 dBm. Task A -63, B -57 dBm.
+
+- Helix at `-Os` is slower than libmad on the C6: ~30 underruns/min idle (libmad ~1.4/min in SPEC 03). Decode CPU stays at 98–99%. Helix's speed comes from ARM assembly, and on RISC-V it falls back to generic C.
+- UI responsiveness is much better in baseline: max loop 76 ms idle (libmad 1224 ms), because Helix decodes one frame per `loop()` call.
+- Baseline B: 10/10 fetches OK, but audio stops during each fetch, the same as SPEC 03.
+- Task B: audio keeps playing, but the UI starves. Keys are handled tens of seconds late, only 2 fetches started in ~80 s of browsing, and both failed with a TLS handshake error (`-80`). Min heap 45 KB with two TLS sessions.
+- Dec avg is ~13 ms in task mode vs ~1 ms in baseline. The task sleeps between calls, so each `mp3.loop()` decodes several frames to refill DMA. Calls are fewer and longer, which is why only the CPU % compares across modes.
