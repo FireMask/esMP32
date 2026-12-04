@@ -3,6 +3,7 @@
 #include "Ascii.h"
 #include "AudioPlayer.h"
 #include "Display.h"
+#include "SdLibrary.h"
 #include "Ui.h"
 
 Display lcd;
@@ -15,6 +16,7 @@ void setup() {
   toAsciiSelfCheck();
   lcd.init();
   lcd.setBrightness(200);
+  sdMount();  // SPEC 05 step 1 smoke test; moves to the SD screen in step 3
   ui.begin();
   player.begin();
   log_i("Free heap: %u bytes, CPU %lu MHz", ESP.getFreeHeap(), getCpuFrequencyMhz());

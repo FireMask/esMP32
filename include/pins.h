@@ -15,3 +15,6 @@ constexpr int8_t kPinLcdBl = 22;
 constexpr int8_t kPinI2sBck = 1;
 constexpr int8_t kPinI2sLck = 2;
 constexpr int8_t kPinI2sDin = 3;
+
+// Onboard microSD (SPI mode; shares SCLK/MOSI/MISO 7/6/5 with the LCD)
+constexpr int8_t kPinSdCs = 4;
