@@ -107,6 +107,7 @@ void AudioPlayer::smokeTest() {
         ESP.getFreeHeap());
   while (mp3.isRunning() && mp3.loop()) {}
   mp3.stop();
+  out.stop();  // Helix stop() skips the output after a natural end; I2S must be freed for the next begin()
   log_i("Smoke test: done in %lu ms (expect ~2010)", millis() - start);
 }
 
@@ -149,7 +150,8 @@ bool AudioPlayer::doPlay(const char* trackId, uint16_t durationSec) {
 }
 
 void AudioPlayer::stop() {
-  if (running) mp3.stop();  // frees decoder buffers even after a natural end (isRunning() is false then)
+  if (running) mp3.stop();
+  out.stop();  // Helix stop() is a no-op after a natural end, leaving the only I2S channel allocated
   src.close();
   buffer.reset();
   running = false;
@@ -184,12 +186,16 @@ void AudioPlayer::logStats(const char* tag) const {
   const uint32_t elapsed = millis() - st.startMs;
   // Average since play(), pauses included; bits/ms = kbit/s
   const uint32_t kbps = elapsed ? (uint64_t)st.bytesIn * 8 / elapsed : 0;
-  const uint32_t pos = positionMs() / 1000;
+  const uint32_t posMs = positionMs();
+  const uint32_t pos = posMs / 1000;
+  const uint32_t decAvg = st.decodeCalls ? st.decodeUsTotal / st.decodeCalls : 0;
+  // Decode time per second of audio out: >100% means the decoder can't keep up
+  const uint32_t decPct = posMs ? st.decodeUsTotal / 10 / posMs : 0;
   log_i("%s: pos %lu:%02lu underruns %lu buf %u%% %lu kbps heap %u min %lu loop max %lu ms "
-        "ttfa %ld ms fails %u",
+        "ttfa %ld ms dec avg/max %lu/%lu us cpu %lu%% fails %u",
         tag, pos / 60, pos % 60, st.underruns, st.bufferFillPct, kbps, ESP.getFreeHeap(),
         st.minFreeHeap, st.maxLoopMs, st.firstAudioMs ? (long)(st.firstAudioMs - st.startMs) : -1L,
-        st.failures);
+        decAvg, st.decodeMaxUs, decPct, st.failures);
 }
 
 void AudioPlayer::endTrack() {
@@ -214,7 +220,14 @@ void AudioPlayer::step() {
     out.counting = true;
     return;
   }
-  if (mp3.loop()) return;
+  const uint32_t t0 = micros();
+  const bool more = mp3.loop();
+  buffer->loop();  // Helix never calls file->loop() (libmad did), so top up the stream buffer here
+  const uint32_t us = micros() - t0;
+  st.decodeUsTotal += us;
+  st.decodeCalls++;
+  if (us > st.decodeMaxUs) st.decodeMaxUs = us;
+  if (more) return;
   // Decoder finished. Normal end = server closed at the end of the track; anything else fails
   if (src.error() != StreamError::None) {
     fail(src.error());  // stalled
