@@ -155,3 +155,19 @@ RSSI: baseline A -35, B -75 dBm. Task A -63, B -57 dBm.
 - Dec avg is ~13 ms in task mode vs ~1 ms in baseline. The task sleeps between calls, so each `mp3.loop()` decodes several frames to refill DMA. Calls are fewer and longer, which is why only the CPU % compares across modes.
 
 **Step 5 — `-O2`:** flash 1,494,024 → 1,541,066 bytes (+47 KB, 46.1% of the app partition), static RAM unchanged (136,660). The verbose build shows `-O2` and no `-Os` on both project and library objects. No new warnings: the four `-Wvolatile` warnings were there before SPEC 04.
+
+**Measurement step 2 — Helix, 192 kbps, `-O2`** (2026-12-03, same album, scripted protocol):
+
+| Protocol | Mode | Underruns | Min free heap | Avg kbps | TTFA (ms) | Max loop (ms) | Dec avg/max (µs) | Decode CPU % | Failures |
+|---|---|---|---|---|---|---|---|---|---|
+| A idle 10 min | baseline | 92 (9:58 played) | 104,240 | 185 | 2525 / 2253 | 75 | 725 / 68,151 | 97 | 0 |
+| B browsing | baseline | 1928 in 1:53 | 102,044 | 152 | 2373 | 2898 | 801 / 62,796 | 97 | 0 |
+| A idle 10 min | task | 149 (9:53 played) | 92,612 | 184 | 2602 / 2661 | 245 | 9039 / 63,448 | 95 | 0 |
+| B browsing | task | 43 in 2:17 | 45,508 | 184 | 2174 | 1498 | 9851 / 68,024 | 96 | 0 |
+
+RSSI -33 to -36 dBm in all four runs.
+
+- `-O2` vs `-Os` (Helix): idle underruns drop 294 → 92 (baseline) and 355 → 149 (task). Decode CPU drops 2–3 points. It still misses the 0-underrun bar, so measurement step 3 (128 kbps) runs.
+- Baseline is still ahead of task mode in idle A (92 vs 149) and in browsing reliability (10/10 fetches OK). Audio stops during fetches.
+- Task B: audio keeps going (43 underruns), but all 3 fetches that started failed with TLS `-80`, and keys lag tens of seconds.
+- The smoke clip and the SPEC 02 browse keys work at `-O2` (no regression).
