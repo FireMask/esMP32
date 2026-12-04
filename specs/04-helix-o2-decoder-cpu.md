@@ -171,3 +171,19 @@ RSSI -33 to -36 dBm in all four runs.
 - Baseline is still ahead of task mode in idle A (92 vs 149) and in browsing reliability (10/10 fetches OK). Audio stops during fetches.
 - Task B: audio keeps going (43 underruns), but all 3 fetches that started failed with TLS `-80`, and keys lag tens of seconds.
 - The smoke clip and the SPEC 02 browse keys work at `-O2` (no regression).
+
+**Measurement step 3 — Helix, 128 kbps, `-O2`** (2026-12-04, same album, scripted protocol):
+
+| Protocol | Mode | Underruns | Min free heap | Avg kbps | TTFA (ms) | Max loop (ms) | Dec avg/max (µs) | Decode CPU % | Failures |
+|---|---|---|---|---|---|---|---|---|---|
+| A idle 10 min | baseline | 41 (10:07 played) | 104,276 | 125 | 2303 / 2602 | 75 | 506 / 66,654 | 94 | 0 |
+| B browsing | baseline | 2160 in 1:51 | 103,952 | 100 | 2368 | 2994 | 480 / 860,099 | 95 | 0 |
+| A idle 10 min | task | 26 (9:58 played) | 92,612 | 124 | 2692 / 2655 / 2656 | 207 | 6537 / 63,240 | 91 | 0 |
+| B browsing | task | 13 in 2:20 | 45,256 | 125 | 2231 | 696 | 7381 / 63,911 | 92 | 0 |
+
+RSSI: baseline A -36, B -60 dBm. Task A -60 to -64, B -59 dBm.
+
+- 128 vs 192 kbps (`-O2`): idle underruns drop 92 → 41 (baseline) and 149 → 26 (task). Decode CPU drops 3–4 points. Still not 0 in either mode.
+- Baseline B: 9/10 fetches OK (1 `BadResponse`), and audio stops during fetches. The 860 ms decode max happened during that window.
+- Task B: audio keeps going (13 underruns), but all 4 fetches that started failed with TLS `-80`, and keys lag tens of seconds.
+- Task A exposed a pre-SPEC 04 race: track 2 started and the UI skipped to track 3 42 ms later. `isRunning()` reads `running || pending`. Reading `running` (still false while connecting) and then `pending` (already cleared once `doPlay` has set `running`) can see a false gap. Not fixed here (out of scope).
