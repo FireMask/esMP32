@@ -1,6 +1,6 @@
 # SPEC 04 — Decoder CPU: Helix + -O2
 
-> **Status:** Approved
+> **Status:** Implemented
 > **Depends on:** SPEC 03
 > **Date:** 2026-12-02
 > **Objective:** Cut MP3 decode CPU on the ESP32-C6 by switching to the Helix decoder, then `-O2`, then 128 kbps only if still short, re-measuring after each change against the SPEC 03 pass bar.
@@ -69,15 +69,15 @@ build_flags = ... -O2
 
 ## Acceptance criteria
 
-- [ ] `pio run` builds with no new warnings in project files, with `-O2` active (`-Os` absent from the compile line).
-- [ ] Boot log shows the CPU frequency.
-- [ ] 5s line, `i` dump and track-end summary show decode avg/max µs, and the track-end summary shows decode CPU %.
-- [ ] `AudioPlayer` uses `AudioGeneratorMP3a`, and `AudioGeneratorMP3` is no longer referenced in `src/` or `include/`.
-- [ ] Results has a libmad decode-time reference (step 2).
-- [ ] Results has A and B numbers in both modes for measurement steps 1 and 2, and for step 3 or a "skipped, step 2 passed" note.
-- [ ] Results has C numbers for the final config in the winning mode.
-- [ ] `kAudioTask` and `kStreamMaxBitRate` defaults match the final config, with the reason in Results.
-- [ ] Verdict in Results states pass/fail against the SPEC 03 bar (0 underruns in A, B without crash, min free heap ≥ 20 KB). If fail, it says "C6 insufficient, consider ESP32-S3".
+- [x] `pio run` builds with no new warnings in project files, with `-O2` active (`-Os` absent from the compile line).
+- [x] Boot log shows the CPU frequency.
+- [x] 5s line, `i` dump and track-end summary show decode avg/max µs, and the track-end summary shows decode CPU %.
+- [x] `AudioPlayer` uses `AudioGeneratorMP3a`, and `AudioGeneratorMP3` is no longer referenced in `src/` or `include/`.
+- [x] Results has a libmad decode-time reference (step 2).
+- [x] Results has A and B numbers in both modes for measurement steps 1 and 2, and for step 3 or a "skipped, step 2 passed" note.
+- [x] Results has C numbers for the final config in the winning mode.
+- [x] `kAudioTask` and `kStreamMaxBitRate` defaults match the final config, with the reason in Results.
+- [x] Verdict in Results states pass/fail against the SPEC 03 bar (0 underruns in A, B without crash, min free heap ≥ 20 KB). If fail, it says "C6 insufficient, consider ESP32-S3".
 
 ## Decisions
 
@@ -187,3 +187,28 @@ RSSI: baseline A -36, B -60 dBm. Task A -60 to -64, B -59 dBm.
 - Baseline B: 9/10 fetches OK (1 `BadResponse`), and audio stops during fetches. The 860 ms decode max happened during that window.
 - Task B: audio keeps going (13 underruns), but all 4 fetches that started failed with TLS `-80`, and keys lag tens of seconds.
 - Task A exposed a pre-SPEC 04 race: track 2 started and the UI skipped to track 3 42 ms later. `isRunning()` reads `running || pending`. Reading `running` (still false while connecting) and then `pending` (already cleared once `doPlay` has set `running`) can see a false gap. Not fixed here (out of scope).
+
+**Protocol C — final config** (Helix, 128 kbps, `-O2`, baseline, 2026-12-04, RSSI -35 dBm): paused at 0:23 for 60 s. Position stayed at 0:23, with 0 underruns while paused. The connection survived (no drop or restart logged), and resume continued from 0:23. 7 underruns in 0:48 of playback after resuming, the same rate as protocol A. Min free heap 104,248. TTFA 2205 ms.
+
+**Verdict: fail.** No configuration meets the SPEC 03 bar of 0 underruns in protocol A. Every configuration completes protocol B without a crash and keeps min free heap ≥ 20 KB (lowest: 45 KB in task mode).
+
+Idle underruns per ~10 min (protocol A):
+
+| Config | Baseline | Task |
+|---|---|---|
+| libmad, 192, `-Os` (SPEC 03) | 15 | 49 |
+| Helix, 192, `-Os` | 294 | 355 |
+| Helix, 192, `-O2` | 92 | 149 |
+| Helix, 128, `-O2` | 41 | 26 |
+
+- Helix is slower than libmad on the C6: its speed comes from ARM assembly, and on RISC-V it runs generic C. `-O2` and 128 kbps together recover most of that loss, but not all, and decode CPU stays at 91–95%.
+- What did help: UI responsiveness. Baseline loop max is 75 ms (libmad: 1224 ms), because Helix decodes one frame per `loop()` call.
+- **C6 insufficient, consider ESP32-S3** for HTTPS streaming with no underruns. The hardware decision is outside this spec.
+
+Defaults set:
+
+- `kAudioTask = false` (baseline). Browsing works (9/10 fetches at 128 kbps), and the UI responds within 75 ms idle, at the cost of audio stopping during fetches. Task mode has fewer idle underruns (26 vs 41), but every fetch during playback fails (TLS `-80`) and keys lag tens of seconds.
+- `kStreamMaxBitRate = 128`. It gives the fewest underruns in every mode. 192 kbps fails the bar too, and underruns more.
+- Decoder: Helix, as the spec decided, although libmad at 192 / `-Os` had fewer idle underruns (15). Reverting would need a spec change.
+
+Follow-ups for future specs: fix the `isRunning()` read order (`pending || running`). Offline SD playback on the C6 (no TLS) to measure decode-only headroom. Or move to the ESP32-S3.
