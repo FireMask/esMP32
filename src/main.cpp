@@ -16,7 +16,11 @@ void setup() {
   toAsciiSelfCheck();
   lcd.init();
   lcd.setBrightness(200);
-  sdMount();  // SPEC 05 step 1 smoke test; moves to the SD screen in step 3
+  // SPEC 05 steps 1-2 smoke test; moves to the SD screen in step 3
+  static SdLibrary sdLib;
+  if (sdMount() && sdScan(sdLib)) {
+    for (uint8_t i = 0; i < sdLib.count && i < 3; i++) log_i("SD: %s", sdLib.files[i].id);
+  }
   ui.begin();
   player.begin();
   log_i("Free heap: %u bytes, CPU %lu MHz", ESP.getFreeHeap(), getCpuFrequencyMhz());
