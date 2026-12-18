@@ -14,7 +14,7 @@ PlatformIO with the pioarduino platform fork (Arduino-ESP32 3.x, required for ES
 - Flash: `pio run -t upload`
 - Serial monitor: `pio device monitor`
 
-Libraries: ESP8266Audio (MP3 decode → I2S), LovyanGFX (ST7789), ArduinoJson (Subsonic API responses). Avoid ESP32-audioI2S: recent versions need PSRAM, which the C6 lacks.
+Libraries: ESP8266Audio (MP3 decode → I2S), LovyanGFX (GC9A01), ArduinoJson (Subsonic API responses). Avoid ESP32-audioI2S: recent versions need PSRAM, which the C6 lacks.
 
 ## Project
 
@@ -32,7 +32,7 @@ Requirements:
 
 ## Hardware
 
-- ESP32-C6 dev board: 1.47" ST7789 LCD (262K color), WiFi 6/BT, onboard SD slot, RGB LED. Marketed for Arduino/LVGL. Verified specs (ESP32-C6FH8, 8MB flash, no PSRAM, 172x320, COM3) in `docs/board.md`.
+- MuseLab nanoESP32-C6 v1.0 devkit (QFN40, 4MB flash, no PSRAM, CH343 USB, COM4) + external GC9A01 1.28" round 240x240 TFT (external microSD SPI module planned, not connected yet). Pins and specs in `docs/board.md`. Previous board (Waveshare C6-LCD-1.47) is in git history.
 - GY-PCM5102A I2S DAC board. MP3 is decoded in software on the ESP32 and sent over I2S (same approach as gusocosta/ESP32_MP3_Player). The UART MP3 module from the README can't play streamed audio, so it is not used.
 - Push buttons for input.
 

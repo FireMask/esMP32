@@ -2,11 +2,12 @@
 
 An ESP32-C6 MP3 player that streams music from a [Navidrome](https://www.navidrome.org/) server (Subsonic API), with offline playback from an SD card.
 
-> **Status:** early development. The display works; the UI is being built ([specs/](specs/)). Audio, Navidrome and SD support are not done yet.
+> **Status:** early development. Display, UI, Navidrome streaming and MP3 playback work ([specs/](specs/)); SD playback in progress.
 
 ## Hardware
 
-- [Waveshare ESP32-C6-LCD-1.47](https://docs.waveshare.com/ESP32-C6-LCD-1.47): ESP32-C6, 1.47" ST7789 LCD (172x320), SD slot, RGB LED.
+- [MuseLab nanoESP32-C6](https://github.com/wuxx/nanoESP32-C6): ESP32-C6-WROOM-1, 4 MB flash, no PSRAM, CH343 USB-serial.
+- GC9A01 1.28" round TFT (240x240, SPI 40 MHz) on header J6. External microSD SPI module planned.
 - GY-PCM5102A I2S DAC board. MP3 is decoded in software and sent over I2S.
 - Push buttons.
 

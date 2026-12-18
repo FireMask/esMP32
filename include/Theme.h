@@ -10,8 +10,8 @@ constexpr uint16_t kColorAccent = lgfx::color565(0, 150, 136);
 constexpr uint16_t kColorError = lgfx::color565(230, 80, 80);
 constexpr uint16_t kColorTrack = lgfx::color565(60, 60, 60);  // unfilled progress bar
 
-constexpr int16_t kScreenW = 172;
-constexpr int16_t kScreenH = 320;
+constexpr int16_t kScreenW = 240;
+constexpr int16_t kScreenH = 240;
 constexpr int16_t kPadX = 6;
 
 constexpr int16_t kHeaderH = 30;
