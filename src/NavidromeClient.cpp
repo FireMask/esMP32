@@ -2,14 +2,13 @@
 
 #include <HTTPClient.h>
 #include <MD5Builder.h>
-#include <NetworkClientSecure.h>
 #include <WiFi.h>
 #include <esp_random.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "Ascii.h"
-#include "AudioConfig.h"
+#include "WaitingTlsClient.h"
 #include "secrets.h"
 
 namespace {
@@ -45,42 +44,12 @@ bool buildUrl(const char* endpoint, const char* query, char* out, size_t outLen)
   return true;
 }
 
-// Waits for data that hasn't arrived yet. In core 3.3.13, NetworkClientSecure::read() returns -1 for
-// "nothing yet" and NetworkClient::readBytes() takes that as an error, so ArduinoJson reading the
-// client directly fails with IncompleteInput on any gap between packets.
-class WaitingStream : public Stream {
-public:
-  explicit WaitingStream(NetworkClient& client) : client(client) {}
-  size_t readBytes(char* buffer, size_t length) override {
-    size_t got = 0;
-    uint32_t lastData = millis();
-    while (got < length) {
-      const int n = client.read(reinterpret_cast<uint8_t*>(buffer) + got, length - got);
-      if (n > 0) {
-        got += n;
-        lastData = millis();
-        continue;
-      }
-      // connected() stays true while unread bytes remain
-      if (!client.connected() || millis() - lastData > kTimeoutMs) break;
-      delay(1);
-    }
-    return got;
-  }
-  int available() override { return client.available(); }
-  int read() override { return client.read(); }
-  int peek() override { return client.peek(); }
-  size_t write(uint8_t) override { return 0; }  // read-only
-
-private:
-  NetworkClient& client;
-};
-
 }  // namespace
 
-bool NavidromeClient::streamUrl(const char* trackId, char* out, size_t outLen) {
+bool NavidromeClient::streamUrl(const char* trackId, uint16_t maxBitRate, char* out,
+                                size_t outLen) {
   char query[48 + kIdLen];
-  snprintf(query, sizeof(query), "id=%s&format=mp3&maxBitRate=%u", trackId, kStreamMaxBitRate);
+  snprintf(query, sizeof(query), "id=%s&format=mp3&maxBitRate=%u", trackId, maxBitRate);
   if (!buildUrl("stream.view", query, out, outLen)) return false;
   log_i("stream URL: %s/rest/stream.view?u=%s&t=***&s=***&%s", kNavidromeUrl, kNavidromeUser,
         query);  // token and salt never logged
@@ -207,7 +176,7 @@ FetchResult NavidromeClient::get(const char* endpoint, const char* query, JsonDo
   char url[kUrlLen];
   if (!buildUrl(endpoint, query, url, sizeof(url))) return FetchResult::Network;
 
-  NetworkClientSecure tls;
+  WaitingTlsClient tls;
   tls.useBuiltinCACertBundle();  // Mozilla root CAs compiled into the core: real validation
   HTTPClient http;
   http.useHTTP10(true);  // no chunked encoding, so the body streams straight into ArduinoJson
@@ -227,9 +196,8 @@ FetchResult NavidromeClient::get(const char* endpoint, const char* query, JsonDo
     return FetchResult::BadResponse;
   }
 
-  WaitingStream body(http.getStream());
   const DeserializationError err =
-      deserializeJson(doc, body, DeserializationOption::Filter(filter));
+      deserializeJson(doc, tls, DeserializationOption::Filter(filter));
   http.end();
   if (err) {
     log_w("%s: JSON %s", endpoint, err.c_str());

@@ -176,7 +176,7 @@ bool AudioPlayer::doPlay(const char* trackId, uint16_t durationSec) {
   expectedMs = durationSec * 1000UL;
   if (trackId != this->trackId) strlcpy(this->trackId, trackId, sizeof(this->trackId));
   char url[320];
-  if (!client.streamUrl(trackId, url, sizeof(url))) {
+  if (!client.streamUrl(trackId, kStreamMaxBitRate, url, sizeof(url))) {
     fail(StreamError::Connect);
     return false;
   }

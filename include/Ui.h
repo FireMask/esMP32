@@ -4,6 +4,7 @@
 
 #include <LovyanGFX.hpp>
 
+#include "Downloader.h"
 #include "Library.h"
 #include "NavidromeClient.h"
 #include "Playback.h"
@@ -46,10 +47,18 @@ private:
   void openArtist();  // album list of the selected artist; fetches unless already loaded
   void openAlbum();   // track list of the selected album; always fetches
   void openSd();      // stop any stream, WiFi off, mount and scan the card, SD list
+  void openSdFolder(const char* folder);  // scan and list one folder of the card, "" = /music
+  // Save the browsed album to /music/<album>/, skipping what's there. Blocks until it's done,
+  // fails, or `a` cancels.
+  void downloadAlbum();
+  DownloadResult downloadTrack(uint8_t track, const char* dir);  // one track, with its progress
+  void drawDownload(uint8_t track);
+  // Replaces the progress bar; hint goes below in small text
+  void drawDownloadMessage(const char* message, const char* hint);
   bool listFailed() const;  // the current list's load failed and shows "d: retry"
   void drawListMessage(const char* message, bool retry);  // centered in the list area
   void loadAlbum();  // copy the browsed album (lib.tracks) into playback
-  void loadSd();     // copy the SD file list into playback
+  void loadSd();     // copy the open SD folder's files into playback
   void startTrack(uint8_t track);  // play a track of the copied album or SD list from 0:00
   uint32_t shownMs() const;  // position for display: clamped to the total, when there is one
   void skipTrack(int8_t delta);  // n / b: stays within the album
@@ -73,6 +82,7 @@ private:
   UiState state;
   Playback playback;
   NavidromeClient client;
+  Downloader downloader;
   FetchResult loadError = FetchResult::Ok;  // why the failed list load failed
   Library lib;
   SdLibrary sdLib;

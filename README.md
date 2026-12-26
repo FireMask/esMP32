@@ -2,7 +2,7 @@
 
 An ESP32-C6 MP3 player that streams music from a [Navidrome](https://www.navidrome.org/) server (Subsonic API), with offline playback from an SD card.
 
-> **Status:** early development. Display, UI, Navidrome streaming and MP3 playback work ([specs/](specs/)), from Navidrome or from MP3 files on an SD card. Downloading to SD and physical buttons are not done yet.
+> **Status:** early development. Display, UI, Navidrome streaming and MP3 playback work ([specs/](specs/)), from Navidrome or from MP3 files on an SD card, and whole albums can be downloaded to it. Physical buttons are not done yet.
 
 ## Hardware
 

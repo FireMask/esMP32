@@ -1,9 +1,11 @@
 #include "Ui.h"
 
 #include <Arduino.h>
+#include <SD.h>
 #include <stdio.h>
 #include <string.h>
 
+#include "Ascii.h"
 #include "AudioConfig.h"
 #include "AudioPlayer.h"
 #include "Display.h"
@@ -19,6 +21,10 @@ const lgfx::IFont* const kFontSub = &fonts::Font2;
 void formatTime(char* buf, size_t size, uint32_t sec) {
   snprintf(buf, size, "%lu:%02lu", (unsigned long)(sec / 60), (unsigned long)(sec % 60));
 }
+// Estimated size of a downloaded track; smaller if the source is below kDownloadMaxBitRate
+uint32_t downloadBytes(uint16_t durationSec) {
+  return durationSec * (kDownloadMaxBitRate * 1000UL / 8);
+}
 // Short error line for the status screen and list area
 const char* errorMessage(FetchResult r) {
   switch (r) {
@@ -28,6 +34,7 @@ const char* errorMessage(FetchResult r) {
     default: return "Bad response";
   }
 }
+
 }  // namespace
 
 namespace {
@@ -47,6 +54,10 @@ constexpr int16_t kMarqueeH = 19;
 constexpr int16_t kMarqueeGap = 40;          // px between the end of the text and its repeat
 constexpr uint32_t kMarqueeStepMs = 25;      // calibration knob: 1px per step = 40 px/s
 constexpr uint32_t kMarqueePauseMs = 1500;   // hold at the start of each loop so it's readable
+// Download screen: Now Playing's lines, with the bar or the final message in the middle
+constexpr int16_t kDlBarY = 170;
+constexpr int16_t kDlHintY = 200;
+constexpr uint32_t kDlRedrawMs = 500;
 constexpr int16_t kNpStripH = kNpTimeY + 16 - kNpBarY;  // bar + time row
 }  // namespace
 
@@ -121,11 +132,15 @@ void Ui::handleKey(char key) {
       } else if (state.screen == Screen::SdList) {
         if (!sdLib.count) {
           openSd();  // retry
+        } else if (state.sdSel < sdLib.folderCount) {
+          openSdFolder(sdLib.files[state.sdSel].id);
         } else {
           loadSd();
-          startTrack(state.sdSel);
+          startTrack(state.sdSel - sdLib.folderCount);
           showNowPlaying();
         }
+      } else if (state.screen == Screen::Download) {
+        if (state.failed == LoadKind::Download) downloadAlbum();  // retry
       }
       break;
     case 'o':
@@ -143,6 +158,11 @@ void Ui::handleKey(char key) {
       } else if (state.screen == Screen::NowPlaying) {
         // Back to the list Now Playing was opened from; playback continues
         showList(npReturn);
+      } else if (state.screen == Screen::Download) {
+        state.failed = LoadKind::None;
+        showList(Screen::TrackList);
+      } else if (state.screen == Screen::SdList && sdLib.folder[0]) {
+        openSdFolder("");  // playback continues
       } else if (state.screen == Screen::SdList) {
         // Connecting blocks the main loop, which would starve an SD track: drop it
         player.stop();
@@ -164,6 +184,9 @@ void Ui::handleKey(char key) {
       } else if (playback.loaded) {
         showNowPlaying();
       }
+      break;
+    case 'g':
+      if (state.screen == Screen::TrackList && lib.trackCount) downloadAlbum();
       break;
     case 'n': skipTrack(1); break;
     case 'b': skipTrack(-1); break;
@@ -276,11 +299,150 @@ void Ui::openSd() {
   drawHeader("SD");
   drawListMessage("Loading...", false);
   wifiOff();
-  sdLib.count = 0;
+  sdLib.count = sdLib.folderCount = 0;
+  sdLib.folder[0] = '\0';
   sdLib.mounted = sdMount();
   if (sdLib.mounted) sdScan(sdLib);
   state.sdSel = 0;
   showList(Screen::SdList);
+}
+
+void Ui::openSdFolder(const char* folder) {
+  char from[kIdLen];
+  strlcpy(from, sdLib.folder, sizeof(from));
+  strlcpy(sdLib.folder, folder, sizeof(sdLib.folder));
+  sdScan(sdLib);
+  player.loop();  // scan + redraw together outlast the I2S buffer: top it up in between
+  state.sdSel = 0;
+  // Going up: keep the folder we came from selected
+  for (uint8_t i = 0; i < sdLib.folderCount; i++) {
+    if (strcmp(sdLib.files[i].id, from) == 0) state.sdSel = i;
+  }
+  showList(Screen::SdList);
+}
+
+void Ui::downloadAlbum() {
+  if (kAudioTask) {
+    log_e("download: not supported in task mode");
+    return;
+  }
+  // One TLS connection, the decoder and SD writes are too much at once: playback stops
+  player.stop();
+  playback.loaded = false;
+  playback.playing = false;
+  state.screen = Screen::Download;
+  state.failed = LoadKind::Download;  // until it's done, `d` retries
+  drawDownload(0);
+  drawDownloadMessage("Checking card...", "");
+
+  if (!sdMount()) {
+    drawDownloadMessage("No SD card", "d: retry  a: back");
+    return;
+  }
+  char folder[kIdLen], dir[kIdLen + 8];
+  sdSafeName(lib.albums[state.albumSel].title, folder, sizeof(folder));
+  snprintf(dir, sizeof(dir), "%s/%s", kSdMusicDir, folder);
+  uint64_t needed = 0;
+  for (uint8_t i = 0; i < lib.trackCount; i++) {
+    if (!Downloader::saved(lib.tracks[i], i + 1, dir)) {
+      needed += downloadBytes(lib.tracks[i].durationSec);
+    }
+  }
+  const uint32_t start = millis();
+  const uint64_t free = SD.totalBytes() - SD.usedBytes();
+  log_i("download: %s, %u tracks, needs ~%llu KB of %llu KB free (checked in %lu ms)", dir,
+        lib.trackCount, needed / 1024, free / 1024, millis() - start);
+  if (needed > free) {
+    drawDownloadMessage("SD full", "d: retry  a: back");
+    return;
+  }
+  if ((!SD.exists(kSdMusicDir) && !SD.mkdir(kSdMusicDir)) || (!SD.exists(dir) && !SD.mkdir(dir))) {
+    log_w("download: can't create %s", dir);
+    drawDownloadMessage("SD write failed", "d: retry  a: back");
+    return;
+  }
+
+  for (uint8_t i = 0; i < lib.trackCount; i++) {
+    switch (downloadTrack(i, dir)) {
+      case DownloadResult::Ok:
+      case DownloadResult::Skipped:
+        break;
+      case DownloadResult::Cancelled:
+        state.failed = LoadKind::None;
+        showList(Screen::TrackList);
+        return;
+      case DownloadResult::Network:
+        drawDownloadMessage("Connection lost", "d: retry  a: back");
+        return;
+      case DownloadResult::SdWrite:
+        drawDownloadMessage("SD write failed", "d: retry  a: back");
+        return;
+    }
+  }
+  state.failed = LoadKind::None;
+  char message[24];
+  snprintf(message, sizeof(message), "Saved %u of %u", lib.trackCount, lib.trackCount);
+  log_i("download: %s in %lu s", message, (millis() - start) / 1000);
+  drawDownloadMessage(message, "a: back");
+}
+
+DownloadResult Ui::downloadTrack(uint8_t track, const char* dir) {
+  struct Context {
+    Ui* ui;
+    uint32_t totalBytes;  // estimate
+    uint32_t drawnMs;
+  } context = {this, downloadBytes(lib.tracks[track].durationSec), millis()};
+  drawDownload(track);
+  return downloader.track(lib.tracks[track], track + 1, dir, [](void* ctx, uint32_t bytes) {
+    Context& c = *static_cast<Context*>(ctx);
+    // loop() isn't running, so keys are read here; any other key is dropped
+    while (Serial.available()) {
+      if (Serial.read() == 'a') return false;
+    }
+    if (c.totalBytes && millis() - c.drawnMs >= kDlRedrawMs) {
+      c.drawnMs = millis();
+      const int64_t barW = kScreenW - 2 * kPadX;
+      c.ui->lcd.fillRect(kPadX, kDlBarY, min<int64_t>(barW, barW * bytes / c.totalBytes), kNpBarH,
+                         kColorAccent);
+    }
+    return true;
+  }, &context);
+}
+
+void Ui::drawDownload(uint8_t track) {
+  const int16_t textW = kScreenW - 2 * kPadX;
+  marquee.text = nullptr;  // update() isn't running to scroll it
+  drawHeader("Download");
+  lcd.fillRect(0, kHeaderH, kScreenW, kScreenH - kHeaderH, kColorBg);
+  lcd.setTextDatum(textdatum_t::top_left);
+
+  char buf[24];
+  snprintf(buf, sizeof(buf), "Track %u/%u", track + 1, lib.trackCount);
+  lcd.setFont(kFontSub);
+  lcd.setTextColor(kColorTextDim);
+  lcd.drawString(buf, kPadX, kNpTrackNoY);
+  drawTruncated(lib.albums[state.albumSel].title, kPadX, kNpAlbumY, textW);
+  lcd.setTextDatum(textdatum_t::top_center);
+  lcd.drawString("a: cancel", kScreenW / 2, kDlHintY);
+  lcd.setTextDatum(textdatum_t::top_left);
+
+  lcd.setFont(kFontHeader);
+  lcd.setTextColor(kColorText);
+  drawTruncated(lib.tracks[track].title, kPadX, kNpTitleY, textW);
+  lcd.fillRect(kPadX, kDlBarY, textW, kNpBarH, kColorTrack);
+}
+
+void Ui::drawDownloadMessage(const char* message, const char* hint) {
+  log_i("download: \"%s\"", message);
+  lcd.fillRect(0, kDlBarY - 10, kScreenW, kScreenH - kDlBarY + 10, kColorBg);
+  lcd.setTextDatum(textdatum_t::top_center);
+  lcd.setFont(kFontTitle);
+  lcd.setTextColor(kColorText);
+  lcd.drawString(message, kScreenW / 2, kDlBarY);
+  lcd.setFont(kFontSub);
+  lcd.setTextColor(kColorTextDim);
+  lcd.drawString(hint, kScreenW / 2, kDlHintY);
+  lcd.setTextDatum(textdatum_t::top_left);
 }
 
 bool Ui::listFailed() const {
@@ -312,10 +474,11 @@ void Ui::loadAlbum() {
 }
 
 void Ui::loadSd() {
-  strlcpy(playback.albumTitle, "SD", sizeof(playback.albumTitle));
+  strlcpy(playback.sdFolder, sdLib.folder, sizeof(playback.sdFolder));
+  toAscii(sdLib.folder[0] ? sdLib.folder : "SD", playback.albumTitle, sizeof(playback.albumTitle));
   playback.fromSd = true;
-  playback.trackCount = sdLib.count;
-  memcpy(playback.tracks, sdLib.files, sdLib.count * sizeof(Track));
+  playback.trackCount = sdLib.count - sdLib.folderCount;
+  memcpy(playback.tracks, sdLib.files + sdLib.folderCount, playback.trackCount * sizeof(Track));
   playback.loaded = true;
 }
 
@@ -331,8 +494,9 @@ void Ui::startTrack(uint8_t track) {
   playback.error = StreamError::None;
   log_i("track %u/%u: %s", track + 1, playback.trackCount, playback.tracks[track].title);
   if (playback.fromSd) {
-    char path[64];
-    snprintf(path, sizeof(path), "%s/%s", kSdMusicDir, playback.tracks[track].id);
+    char path[96];  // "/music/" + folder + "/" + file, 39 chars each
+    snprintf(path, sizeof(path), "%s/%s%s%s", kSdMusicDir, playback.sdFolder,
+             playback.sdFolder[0] ? "/" : "", playback.tracks[track].id);
     player.playFile(path);
     return;
   }
@@ -408,7 +572,7 @@ void Ui::drawList() {
   } else if (state.screen == Screen::TrackList) {
     header = lib.albums[state.albumSel].title;
   } else if (state.screen == Screen::SdList) {
-    header = "SD";
+    header = sdLib.folder[0] ? sdLib.folder : "SD";
   }
   drawHeader(header);
   if (listFailed()) {
@@ -416,7 +580,7 @@ void Ui::drawList() {
     return;
   }
   if (state.screen == Screen::SdList && !sdLib.count) {
-    drawListMessage(sdLib.mounted ? "No MP3 in /music" : "No SD card", true);
+    drawListMessage(!sdLib.mounted ? "No SD card" : sdLib.folder[0] ? "No MP3 here" : "No MP3 in /music", true);
     return;
   }
   // Each row paints its own background, so only the area below the last row is cleared (no flicker)
@@ -443,11 +607,15 @@ void Ui::drawRow(uint16_t index) {
     else subBuf[0] = '\0';
     title = album.title;
     sub = subBuf;
+  } else if (state.screen == Screen::SdList && index < sdLib.folderCount) {
+    title = sdLib.files[index].title;
+    sub = "Folder";
   } else {
     const Track& track = state.screen == Screen::SdList ? sdLib.files[index] : lib.tracks[index];
     char time[8] = "--:--";  // SD files have no known duration
     if (track.durationSec) formatTime(time, sizeof(time), track.durationSec);
-    snprintf(subBuf, sizeof(subBuf), "%u. %s", index + 1, time);
+    snprintf(subBuf, sizeof(subBuf), "%u. %s",
+             index + 1 - (state.screen == Screen::SdList ? sdLib.folderCount : 0), time);
     title = track.title;
     sub = subBuf;
   }
