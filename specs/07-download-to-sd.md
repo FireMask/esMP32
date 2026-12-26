@@ -1,6 +1,6 @@
 # SPEC 07 — Download albums to SD
 
-> **Status:** Approved
+> **Status:** Implemented
 > **Depends on:** SPEC 05
 > **Date:** 2026-12-25
 > **Objective:** Download a whole album from Navidrome to the SD card with one key, so it can be played later from the SD list with WiFi off.
@@ -125,9 +125,9 @@ Each step builds and flashes on its own.
 - [x] The saved files play from the SD list with WiFi off, in album order, with auto-advance.
 - [x] `g` on an album that is already complete downloads nothing and ends with "Saved M of M".
 - [x] `g` after a cancel or an error downloads only what's missing.
-- [ ] Losing WiFi mid-track shows an error, leaves no partial `.mp3` or `.part`, and `d` retries once WiFi is back.
+- [x] Losing WiFi mid-track shows an error, leaves no partial `.mp3` or `.part`, and `d` retries once WiFi is back.
 - [x] `a` cancels within 1 s while data is arriving.
-- [ ] No card, a full card and a card removed mid-download each show their message, and nothing crashes.
+- [x] No card, a full card and a card removed mid-download each show their message, and nothing crashes.
 - [x] A title with `/`, `:`, `?` or accents gives a valid filename, and the boot log shows "sdSafeName ok".
 - [x] `/music` lists folders first, then loose MP3s. The files from SPEC 05 still play.
 - [x] Streaming still uses 128 kbps.
@@ -200,4 +200,5 @@ One track (3:49) downloaded twice to a sink that only counts bytes:
 - Writing to the card cuts the speed from ~4.4 to ~2.5 Mbps. A 45 min album takes about 3.5 min.
 - 20 folder changes during playback caused 2 underruns (18 before the scan stopped opening every
   file and the audio was refilled before the redraw).
-- WiFi loss was simulated by disconnecting the board, and the full card by faking 0 bytes free.
+- WiFi loss (router off) and card removal were checked by hand. The full card was only simulated, by
+  faking 0 bytes free.
