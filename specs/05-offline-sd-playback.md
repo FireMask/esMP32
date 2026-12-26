@@ -88,18 +88,18 @@ Record: underruns, min free heap, TTFA, max loop ms, decode avg/max µs, decode 
 
 ## Acceptance criteria
 
-- [ ] `pio run` builds with no new warnings in project files.
-- [ ] Boot shows no SD access. `o` mounts the card, and the log shows the card size and the file count.
+- [x] `pio run` builds with no new warnings in project files.
+- [x] Boot shows no SD access. `o` mounts the card, and the log shows the card size and the file count.
 - [ ] `o` with no card shows "No SD card", with an empty `/music` shows "No MP3 in /music", and `a` goes back in both cases.
 - [ ] SD list shows the `/music/*.mp3` files sorted by name, `w`/`s` move, and names over 39 chars are skipped and logged.
-- [ ] While the SD screen is open or an SD file plays, `WiFi.status()` is not connected (WiFi off). `a` from the SD list reconnects WiFi and shows the artist list without a Navidrome fetch.
+- [x] While the SD screen is open or an SD file plays, `WiFi.status()` is not connected (WiFi off). `a` from the SD list reconnects WiFi and shows the artist list without a Navidrome fetch.
 - [ ] `d` plays the selected file. Now Playing shows the filename as the title, elapsed time, and `--:--` total.
-- [ ] `p` pauses and resumes, `n`/`b` change file, and auto-advance plays the next file and stops after the last.
+- [x] `p` pauses and resumes, `n`/`b` change file, and auto-advance plays the next file and stops after the last.
 - [ ] LCD drawing stays correct while an SD file plays (no corrupted rows from the shared bus).
 - [ ] In task mode, `playFile()` logs an error and returns false (no crash).
-- [ ] Results has A-SD numbers for 128, 192 and 320, and B-SD numbers at 192.
-- [ ] Results has the libmad A-SD 192 one-off, and `AudioPlayer` uses Helix again afterwards.
-- [ ] Verdict in Results: pass/fail against the bar (0 underruns in A-SD 192, B-SD without crash, min free heap ≥ 20 KB), plus decode CPU offline vs SPEC 04.
+- [x] Results has A-SD numbers for 128, 192 and 320, and B-SD numbers at 192.
+- [x] Results has the libmad A-SD 192 one-off, and `AudioPlayer` uses Helix again afterwards.
+- [x] Verdict in Results: pass/fail against the bar (0 underruns in A-SD 192, B-SD without crash, min free heap ≥ 20 KB), plus decode CPU offline vs SPEC 04.
 
 ## Decisions
 
@@ -146,3 +146,35 @@ Each one of those, if it lands, goes in its own spec.
 ## Results
 
 _Filled in during implementation (steps 6–8)._
+
+**Step 6 — A-SD and B-SD** (2026-12-25, Waveshare board, baseline, Helix, `-O2`, WiFi off, commit `eb42b2e`, driven over serial by script). Test files: one 5:05 FLAC looped to 10:30 and encoded with LAME as CBR, 44.1 kHz stereo.
+
+| Protocol | Kbps | Underruns | Min free heap | Read kbps | TTFA (ms) | Max loop (ms) | Dec avg/max (µs) | Decode CPU % | Failures |
+|---|---|---|---|---|---|---|---|---|---|
+| A-SD 10:30 | 128 | 0 | 157,544 | 127 | 111 | 31 | 22 / 47,641 | 53 | 0 |
+| A-SD 10:30 | 192 | 0 | 157,636 | 191 | 112 | 31 | 23 / 47,531 | 54 | 0 |
+| A-SD 10:30 | 320 | 0 | 157,636 | 319 | 111 | 31 | 25 / 47,491 | 56 | 0 |
+| B-SD, 40 moves | 192 | 0 | 157,572 | 202 | 112 | 53 | 24 / 47,601 | 53 | 0 |
+
+- The three A-SD files played back to back through auto-advance. B-SD numbers are from 0:24 of playback, right after the 40 key presses.
+- The pass bar is met: 0 underruns in A-SD at 192, B-SD without a crash (and 0 underruns), min free heap ≥ 20 KB.
+- Bitrate barely matters: 128 → 320 costs 3 points of decode CPU.
+- Found on the way: switching tracks mid-song caused 1–2 underruns, because Helix kept the previous track's samples. Fixed in `eb42b2e` (10 of 10 switches with 0).
+- **SPEC 04 can't be used as the "with TLS" reference as is.** It recorded 94% decode CPU and 41 underruns per 10 min at 128 kbps. Short Navidrome streams on 2026-12-25 (about 30 s, 128 kbps, same settings) showed 58–60% and 0 underruns. The cause is unknown; rerun SPEC 04's protocol A before comparing.
+
+**Step 7 — libmad one-off** (2026-12-25, same file, protocol and flags as step 6; `AudioGeneratorMP3` swapped in, then reverted and the Helix build flashed again):
+
+| Decoder | Protocol | Underruns | Min free heap | Read kbps | TTFA (ms) | Max loop (ms) | Dec avg/max (µs) | Decode CPU % | Failures |
+|---|---|---|---|---|---|---|---|---|---|
+| libmad | A-SD 10:30, 192 | 1 | 158,404 | 191 | 64 | 37 | 22 / 59,450 | 53 | 0 |
+| Helix (step 6) | A-SD 10:30, 192 | 0 | 157,636 | 191 | 112 | 31 | 23 / 47,531 | 54 | 0 |
+
+- The libmad underrun came in the first 5 s, and none followed in the other 10 min. The script skipped through three tracks right before, and the one-off didn't have the `eb42b2e` fix for leftover samples, so it probably comes from the switch and not from decoding speed. Not confirmed with a clean start.
+- Free heap at boot: 196 KB with libmad, 166 KB with Helix. While playing they are equal (~158 KB).
+
+**Verdict: pass.** 0 underruns in A-SD at 192 (and at 128 and 320), B-SD without a crash, min free heap 157 KB (bar: 20 KB).
+
+- The C6 has room to spare for offline playback: decode CPU 53–56%, whatever the bitrate.
+- Helix and libmad cost the same offline (54% vs 53%), so Helix stays. SPEC 04's gap between them doesn't show up here.
+- Offline vs TLS: SPEC 04 recorded 97% at 192 and 94% at 128, against 54% and 53% offline. Don't read that as the cost of TLS until SPEC 04's protocol A is rerun: short streams on 2026-12-25 needed only 58–60% (see step 6).
+- Not verified yet: the unchecked acceptance criteria, which need a look at the screen, a missing card, an empty `/music`, or a task-mode build.
