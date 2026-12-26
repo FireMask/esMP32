@@ -42,6 +42,19 @@ public:
   uint32_t firstSampleMs = 0;  // DMA ran dry and resent old data; bumped from an ISR
 };
 
+// The library's begin() keeps the previous track's undecoded bytes and unplayed samples. After a
+// mid-song switch those played first, then DMA ran dry while the new track buffered.
+class CleanStartMp3 : public AudioGeneratorMP3a {
+public:
+  bool begin(AudioFileSource* source, AudioOutput* output) override {
+    buffValid = 0;
+    lastFrameEnd = 0;
+    validSamples = 0;
+    curSample = 0;
+    return AudioGeneratorMP3a::begin(source, output);
+  }
+};
+
 // Owns the stream source, RAM buffer, decoder and I2S output.
 // kAudioTask = false: everything runs in the caller (main loop), play() blocks.
 // kAudioTask = true: a FreeRTOS task above the Arduino loop owns the pipeline; play() and
@@ -90,7 +103,7 @@ private:
   uint32_t sourceStart = 0;        // audio starts at this byte (after an ID3 tag), for the stats
   std::optional<AudioFileSourceBuffer> buffer;  // rebuilt per track (close() drops its buffer)
   CountingI2S out;
-  AudioGeneratorMP3a mp3;  // Helix; replaced libmad in SPEC 04
+  CleanStartMp3 mp3;  // Helix; replaced libmad in SPEC 04
   std::atomic<bool> running{false};
   bool paused = false;  // as applied by the pipeline
   uint32_t expectedMs = 0;  // track duration from Navidrome, 0 = unknown
