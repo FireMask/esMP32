@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "StorageLimits.h"
@@ -23,3 +24,10 @@ bool sdMount();
 // Fills lib.files from kSdMusicDir (root level, *.mp3, sorted by name); returns the count.
 // Names that don't fit Track::id are skipped and logged.
 uint8_t sdScan(SdLibrary& lib);
+
+// ASCII name -> valid FAT32 name: rejected characters become '_', trailing dots and spaces go.
+// Cut to fit size; never empty.
+void sdSafeName(const char* in, char* out, size_t size);
+
+// Runs fixed samples through sdSafeName; logs "sdSafeName ok" or the first failing input
+bool sdSafeNameSelfCheck();

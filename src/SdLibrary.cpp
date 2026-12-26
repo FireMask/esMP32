@@ -67,3 +67,35 @@ uint8_t sdScan(SdLibrary& lib) {
   log_i("SD: %u MP3 in %s", lib.count, kSdMusicDir);
   return lib.count;
 }
+
+void sdSafeName(const char* in, char* out, size_t size) {
+  strlcpy(out, in, size);
+  for (char* c = out; *c; c++) {
+    if ((uint8_t)*c < ' ' || strchr("\\/:*?\"<>|", *c)) *c = '_';
+  }
+  size_t len = strlen(out);
+  while (len && (out[len - 1] == '.' || out[len - 1] == ' ')) out[--len] = '\0';
+  if (!len) strlcpy(out, "_", size);
+}
+
+bool sdSafeNameSelfCheck() {
+  const char* const samples[][2] = {
+    {"Take On Me", "Take On Me"},
+    {"AC/DC: Who?", "AC_DC_ Who_"},
+    {"\\*\"<>|\t", "_______"},
+    {"Wait...", "Wait"},
+    {"12345678901234 6", "12345678901234"},  // the cut leaves a trailing space
+    {"..", "_"},
+    {"", "_"},
+  };
+  char out[16];
+  for (const auto& s : samples) {
+    sdSafeName(s[0], out, sizeof(out));
+    if (strcmp(out, s[1]) != 0) {
+      log_e("sdSafeName FAIL: expected \"%s\", got \"%s\"", s[1], out);
+      return false;
+    }
+  }
+  log_i("sdSafeName ok");
+  return true;
+}

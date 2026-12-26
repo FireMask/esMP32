@@ -1,15 +1,16 @@
 #include "Ui.h"
 
 #include <Arduino.h>
-#include <HTTPClient.h>
+#include <SD.h>
+#include <WiFi.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "AudioConfig.h"
 #include "AudioPlayer.h"
 #include "Display.h"
+#include "Downloader.h"
 #include "Theme.h"
-#include "WaitingTlsClient.h"
 #include "WifiLink.h"
 
 namespace {
@@ -31,41 +32,41 @@ const char* errorMessage(FetchResult r) {
   }
 }
 
-// TEMPORARY (SPEC 07 step 1): downloads a track without saving it, to see how the server ends it
-class CountingSink : public Stream {
-public:
-  size_t write(uint8_t) override { return bytes++, 1; }
-  size_t write(const uint8_t*, size_t len) override { return bytes += len, len; }
-  int available() override { return 0; }
-  int read() override { return -1; }
-  int peek() override { return -1; }
-  uint32_t bytes = 0;
-};
-
-void testDownload(NavidromeClient& client, const Track& track) {
-  char url[320];
-  if (!client.streamUrl(track.id, kDownloadMaxBitRate, url, sizeof(url))) return;
-  WaitingTlsClient tls;
-  tls.useBuiltinCACertBundle();
-  HTTPClient http;
-  http.setConnectTimeout(10000);
-  http.setTimeout(10000);
-  if (!http.begin(tls, url)) return;
-  const char* keys[] = {"Transfer-Encoding", "Content-Type"};
-  http.collectHeaders(keys, 2);
-  uint32_t start = millis();
-  const int status = http.GET();
-  log_i("download: HTTP %d after %lu ms, Content-Length %d, Transfer-Encoding \"%s\", type %s",
-        status, millis() - start, http.getSize(), http.header("Transfer-Encoding").c_str(),
-        http.header("Content-Type").c_str());
-  CountingSink sink;
-  start = millis();
-  const int result = status == 200 ? http.writeToStream(&sink) : status;
-  const uint32_t ms = millis() - start;
-  log_i("download: result %d (%s), %lu bytes in %lu ms = %lu kbps, track %u s, min heap %lu",
-        result, result < 0 ? http.errorToString(result).c_str() : "ok", sink.bytes, ms,
-        ms ? (uint32_t)(sink.bytes * 8ULL / ms) : 0, track.durationSec, ESP.getMinFreeHeap());
-  http.end();
+// TEMPORARY (SPEC 07 step 2): g saves track 1, C cancels at 1 MB, G drops WiFi at 1 MB,
+// D dumps the saved file over serial. C and G use other numbers so nothing is skipped.
+void testDownload(char key, const Track& track) {
+  if (!sdMount()) return;
+  const char* dir = "/music/Test";
+  SD.mkdir(dir);
+  if (key == 'D') {
+    char title[31], path[96];
+    sdSafeName(track.title, title, sizeof(title));
+    snprintf(path, sizeof(path), "%s/01 - %s.mp3", dir, title);
+    File f = SD.open(path);
+    Serial.printf("DUMP %u\n", f.size());
+    static uint8_t buf[2048];
+    while (const size_t n = f.read(buf, sizeof(buf))) {
+      for (size_t sent = 0; sent < n;) sent += Serial.write(buf + sent, n - sent);
+    }
+    return;
+  }
+  Downloader::Progress cb = nullptr;
+  if (key == 'C') cb = [](void*, uint32_t bytes) { return bytes < 1000000; };
+  if (key == 'G') cb = [](void*, uint32_t bytes) {
+    if (bytes > 1000000 && WiFi.getAutoReconnect()) {
+      WiFi.setAutoReconnect(false);
+      WiFi.disconnect();
+    }
+    return true;
+  };
+  Downloader downloader;
+  const uint32_t start = millis();
+  downloader.track(track, key == 'g' ? 1 : key == 'C' ? 2 : 3, dir, cb, nullptr);
+  log_i("test %c: %lu ms", key, millis() - start);
+  File d = SD.open(dir);
+  for (File f = d.openNextFile(); f; f = d.openNextFile()) log_i("  %s %u", f.name(), f.size());
+  if (key == 'G') wifiConnect(15000);
+  log_i("test end");
 }
 }  // namespace
 
@@ -204,12 +205,12 @@ void Ui::handleKey(char key) {
         showNowPlaying();
       }
       break;
-    case 'g':  // TEMPORARY (SPEC 07 step 1)
+    case 'g': case 'C': case 'G': case 'D':  // TEMPORARY (SPEC 07 step 2)
       if (state.screen == Screen::TrackList && lib.trackCount) {
         player.stop();
         playback.loaded = false;
         playback.playing = false;
-        testDownload(client, lib.tracks[0]);
+        testDownload(key, lib.tracks[0]);
       }
       break;
     case 'n': skipTrack(1); break;

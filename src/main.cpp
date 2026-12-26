@@ -3,6 +3,7 @@
 #include "Ascii.h"
 #include "AudioPlayer.h"
 #include "Display.h"
+#include "SdLibrary.h"
 #include "Ui.h"
 #include "pins.h"
 
@@ -14,6 +15,7 @@ void setup() {
   Serial.begin(115200);
   while (!Serial && millis() < 2000) {}  // USB CDC reconnects after reset; don't lose boot output
   toAsciiSelfCheck();
+  sdSafeNameSelfCheck();
   // Deselect the SD card: it shares the LCD's bus and isn't mounted until the SD screen opens
   pinMode(kPinSdCs, OUTPUT);
   digitalWrite(kPinSdCs, HIGH);
