@@ -4,6 +4,11 @@
 
 #include "secrets.h"
 
+void wifiOff() {
+  WiFi.mode(WIFI_OFF);
+  log_i("WiFi: off");
+}
+
 bool wifiConnect(uint32_t timeoutMs) {
   if (WiFi.status() == WL_CONNECTED) return true;
   static bool eventsHooked = false;

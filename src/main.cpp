@@ -3,8 +3,8 @@
 #include "Ascii.h"
 #include "AudioPlayer.h"
 #include "Display.h"
-#include "SdLibrary.h"
 #include "Ui.h"
+#include "pins.h"
 
 Display lcd;
 AudioPlayer player;
@@ -14,6 +14,9 @@ void setup() {
   Serial.begin(115200);
   while (!Serial && millis() < 2000) {}  // USB CDC reconnects after reset; don't lose boot output
   toAsciiSelfCheck();
+  // Deselect the SD card: it shares the LCD's bus and isn't mounted until the SD screen opens
+  pinMode(kPinSdCs, OUTPUT);
+  digitalWrite(kPinSdCs, HIGH);
   lcd.init();
   lcd.setBrightness(200);
 #ifdef SCREEN_TEST  // pio run -e screentest -t upload: cycle R/G/B/W/K forever, skip the app
@@ -25,11 +28,6 @@ void setup() {
     delay(1000);
   }
 #endif
-  // SPEC 05 steps 1-2 smoke test; moves to the SD screen in step 3
-  static SdLibrary sdLib;
-  if (sdMount() && sdScan(sdLib)) {
-    for (uint8_t i = 0; i < sdLib.count && i < 3; i++) log_i("SD: %s", sdLib.files[i].id);
-  }
   ui.begin();
   player.begin();
   log_i("Free heap: %u bytes, CPU %lu MHz", ESP.getFreeHeap(), getCpuFrequencyMhz());

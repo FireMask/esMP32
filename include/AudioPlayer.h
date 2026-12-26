@@ -55,6 +55,7 @@ public:
   // Decoder idles, I2S gets silence; connection stays open. Resuming after the server
   // dropped it restarts the track from 0:00 (blocks like play()).
   void setPaused(bool paused);
+  void stop();  // drop the current track; baseline mode only (task mode: the task owns the pipeline)
   void loop();  // baseline mode: call from the main loop; no-op in task mode
   // false after track end, error or stop; true while a play command waits for the task
   bool isRunning() const { return running || pending; }
@@ -71,7 +72,6 @@ private:
   bool doPlay(const char* trackId, uint16_t durationSec);  // the pipeline side of play()
   void applyPaused(bool paused);                           // the pipeline side of setPaused()
   void step();  // one pipeline iteration: stats, decode or pause silence, end-of-track check
-  void stop();
   void smokeTest();
   void fail(StreamError e);  // log, count, stop
   void sampleStats();        // refresh the per-track metrics from the pipeline

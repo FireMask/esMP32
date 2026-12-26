@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "AudioConfig.h"
 #include "AudioPlayer.h"
 #include "Display.h"
 #include "Theme.h"
@@ -67,15 +68,17 @@ void Ui::boot() {
     showStatus(errorMessage(FetchResult::NoWifi), true);
     return;
   }
-  showStatus("Loading artists...", false);
-  const FetchResult result = client.fetchArtists(lib);
-  log_i("getArtists: %s, %u artists", fetchResultName(result), lib.artistCount);
-  if (result != FetchResult::Ok) {
-    showStatus(errorMessage(result), true);
-    return;
+  if (!lib.artistCount) {
+    showStatus("Loading artists...", false);
+    const FetchResult result = client.fetchArtists(lib);
+    log_i("getArtists: %s, %u artists", fetchResultName(result), lib.artistCount);
+    if (result != FetchResult::Ok) {
+      showStatus(errorMessage(result), true);
+      return;
+    }
+    state.artistSel = 0;
   }
   state.failed = LoadKind::None;
-  state.artistSel = 0;
   showList(Screen::ArtistList);
 }
 
@@ -115,7 +118,12 @@ void Ui::handleKey(char key) {
           startTrack(state.trackSel);
           showNowPlaying();
         }
+      } else if (state.screen == Screen::SdList) {
+        if (!sdLib.count) openSd();  // retry; playing a file is SPEC 05 step 5
       }
+      break;
+    case 'o':
+      if (state.screen != Screen::SdList) openSd();
       break;
     case 'a':
       if (state.screen == Screen::AlbumList) {
@@ -127,6 +135,8 @@ void Ui::handleKey(char key) {
       } else if (state.screen == Screen::NowPlaying) {
         // Back to the list Now Playing was opened from; playback continues
         showList(npReturn);
+      } else if (state.screen == Screen::SdList) {
+        boot();  // WiFi back on; artists are still in RAM
       }
       break;
     case 'p':
@@ -242,6 +252,27 @@ void Ui::openAlbum() {
   showList(Screen::TrackList);
 }
 
+void Ui::openSd() {
+  if (kAudioTask) {
+    log_e("SD: not supported in task mode");
+    return;
+  }
+  // The stream can't survive WiFi off, so drop the track instead of letting it fail
+  player.stop();
+  playback.loaded = false;
+  playback.playing = false;
+  state.screen = Screen::SdList;
+  state.failed = LoadKind::None;
+  drawHeader("SD");
+  drawListMessage("Loading...", false);
+  wifiOff();
+  sdLib.count = 0;
+  sdLib.mounted = sdMount();
+  if (sdLib.mounted) sdScan(sdLib);
+  state.sdSel = 0;
+  showList(Screen::SdList);
+}
+
 bool Ui::listFailed() const {
   return (state.screen == Screen::AlbumList && state.failed == LoadKind::Albums) ||
          (state.screen == Screen::TrackList && state.failed == LoadKind::Tracks);
@@ -283,6 +314,7 @@ uint16_t Ui::listCount() const {
     case Screen::ArtistList: return lib.artistCount;
     case Screen::AlbumList: return lib.albumCount;
     case Screen::TrackList: return lib.trackCount;
+    case Screen::SdList: return sdLib.count;
     default: return 0;
   }
 }
@@ -292,6 +324,7 @@ uint16_t Ui::listSel() const {
     case Screen::ArtistList: return state.artistSel;
     case Screen::AlbumList: return state.albumSel;
     case Screen::TrackList: return state.trackSel;
+    case Screen::SdList: return state.sdSel;
     default: return 0;
   }
 }
@@ -301,6 +334,7 @@ void Ui::setListSel(uint16_t sel) {
     case Screen::ArtistList: state.artistSel = sel; break;
     case Screen::AlbumList: state.albumSel = sel; break;
     case Screen::TrackList: state.trackSel = sel; break;
+    case Screen::SdList: state.sdSel = sel; break;
     default: break;
   }
 }
@@ -342,10 +376,16 @@ void Ui::drawList() {
     header = lib.artists[state.artistSel].name;  // load failed: nothing loaded yet
   } else if (state.screen == Screen::TrackList) {
     header = lib.albums[state.albumSel].title;
+  } else if (state.screen == Screen::SdList) {
+    header = "SD";
   }
   drawHeader(header);
   if (listFailed()) {
     drawListMessage(errorMessage(loadError), true);
+    return;
+  }
+  if (state.screen == Screen::SdList && !sdLib.count) {
+    drawListMessage(sdLib.mounted ? "No MP3 in /music" : "No SD card", true);
     return;
   }
   // Each row paints its own background, so only the area below the last row is cleared (no flicker)
@@ -373,9 +413,9 @@ void Ui::drawRow(uint16_t index) {
     title = album.title;
     sub = subBuf;
   } else {
-    const Track& track = lib.tracks[index];
-    char time[8];
-    formatTime(time, sizeof(time), track.durationSec);
+    const Track& track = state.screen == Screen::SdList ? sdLib.files[index] : lib.tracks[index];
+    char time[8] = "--:--";  // SD files have no known duration
+    if (track.durationSec) formatTime(time, sizeof(time), track.durationSec);
     snprintf(subBuf, sizeof(subBuf), "%u. %s", index + 1, time);
     title = track.title;
     sub = subBuf;
