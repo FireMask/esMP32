@@ -96,7 +96,7 @@ Record: underruns, min free heap, TTFA, max loop ms, decode avg/max µs, decode 
 - [ ] `d` plays the selected file. Now Playing shows the filename as the title, elapsed time, and `--:--` total.
 - [x] `p` pauses and resumes, `n`/`b` change file, and auto-advance plays the next file and stops after the last.
 - [ ] LCD drawing stays correct while an SD file plays (no corrupted rows from the shared bus).
-- [ ] In task mode, `playFile()` logs an error and returns false (no crash).
+- [x] In task mode, `playFile()` logs an error and returns false (no crash).
 - [x] Results has A-SD numbers for 128, 192 and 320, and B-SD numbers at 192.
 - [x] Results has the libmad A-SD 192 one-off, and `AudioPlayer` uses Helix again afterwards.
 - [x] Verdict in Results: pass/fail against the bar (0 underruns in A-SD 192, B-SD without crash, min free heap ≥ 20 KB), plus decode CPU offline vs SPEC 04.
@@ -160,7 +160,7 @@ _Filled in during implementation (steps 6–8)._
 - The pass bar is met: 0 underruns in A-SD at 192, B-SD without a crash (and 0 underruns), min free heap ≥ 20 KB.
 - Bitrate barely matters: 128 → 320 costs 3 points of decode CPU.
 - Found on the way: switching tracks mid-song caused 1–2 underruns, because Helix kept the previous track's samples. Fixed in `eb42b2e` (10 of 10 switches with 0).
-- **SPEC 04 can't be used as the "with TLS" reference as is.** It recorded 94% decode CPU and 41 underruns per 10 min at 128 kbps. Short Navidrome streams on 2026-12-25 (about 30 s, 128 kbps, same settings) showed 58–60% and 0 underruns. The cause is unknown; rerun SPEC 04's protocol A before comparing.
+- **SPEC 04 can't be used as the "with TLS" reference as is.** It recorded 94% decode CPU and 41 underruns per 10 min at 128 kbps. Short Navidrome streams on 2026-12-25 (about 30 s, 128 kbps, same settings) showed 58–60% and 0 underruns. The cause is unknown. Protocol A was rerun the same day (see SPEC 04 Results): 58–59% and no decoder underruns.
 
 **Step 7 — libmad one-off** (2026-12-25, same file, protocol and flags as step 6; `AudioGeneratorMP3` swapped in, then reverted and the Helix build flashed again):
 
@@ -176,5 +176,5 @@ _Filled in during implementation (steps 6–8)._
 
 - The C6 has room to spare for offline playback: decode CPU 53–56%, whatever the bitrate.
 - Helix and libmad cost the same offline (54% vs 53%), so Helix stays. SPEC 04's gap between them doesn't show up here.
-- Offline vs TLS: SPEC 04 recorded 97% at 192 and 94% at 128, against 54% and 53% offline. Don't read that as the cost of TLS until SPEC 04's protocol A is rerun: short streams on 2026-12-25 needed only 58–60% (see step 6).
+- Offline vs TLS: SPEC 04 recorded 97% at 192 and 94% at 128, against 54% and 53% offline. The rerun on 2026-12-25 gives 59% at 192 and 58% at 128, so streaming over TLS costs about 5 points more than SD.
 - Not verified yet: the unchecked acceptance criteria, which need a look at the screen, a missing card, an empty `/music`, or a task-mode build.

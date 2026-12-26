@@ -212,3 +212,16 @@ Defaults set:
 - Decoder: Helix, as the spec decided, although libmad at 192 / `-Os` had fewer idle underruns (15). Reverting would need a spec change.
 
 Follow-ups for future specs: fix the `isRunning()` read order (`pending || running`). Offline SD playback on the C6 (no TLS) to measure decode-only headroom. Or move to the ESP32-S3.
+
+**Rerun of protocol A** (2026-12-25, commits `eb42b2e` / `a772512`, baseline, Helix, `-O2`, same album, same Waveshare board):
+
+| Kbps | Played | Underruns while data arrived | Min free heap | TTFA (ms) | Max loop (ms) | Decode CPU % | Failures |
+|---|---|---|---|---|---|---|---|
+| 192 | 10:03 | 0 | 94,796 | 1096 / 1137 | 41 | 59 | 0 |
+| 128, run 1 | 1:25 | 0 | 94,792 | 1057 | 5015 (stall) | 58–60 | 1 (stall) |
+| 128, run 2 | 7:14 | 0 | 94,548 | 1056 / 1099 | 5015 (stall) | 58 | 1 (stall) |
+
+RSSI at track start: 192 -58 dBm, 128 -66 to -70 dBm. Each stall added about 380 underruns while the main loop waited 5 s for data.
+
+- The decode load is far below the original 94–97%, with the same bitrate settings and library version. The reason isn't known, so the original numbers aren't explained, only not reproduced.
+- **The "C6 insufficient, consider ESP32-S3" verdict no longer holds for decoding speed**: 192 kbps meets the 0-underrun bar. 128 never completed 10 min because of the stalls, which are a connection problem (see `docs/known-issues.md`).
