@@ -125,6 +125,13 @@ void Ui::handleKey(char key) {
     case 'o':
       if (state.screen != Screen::SdList) openSd();
       break;
+    case 'f':  // SPEC 05 step 4 debug key: play the first SD file; step 5 replaces it with `d`
+      if (state.screen == Screen::SdList && sdLib.count) {
+        char path[64];
+        snprintf(path, sizeof(path), "%s/%s", kSdMusicDir, sdLib.files[0].id);
+        player.playFile(path);
+      }
+      break;
     case 'a':
       if (state.screen == Screen::AlbumList) {
         state.failed = LoadKind::None;
@@ -136,6 +143,7 @@ void Ui::handleKey(char key) {
         // Back to the list Now Playing was opened from; playback continues
         showList(npReturn);
       } else if (state.screen == Screen::SdList) {
+        player.stop();  // connecting blocks the main loop, which would starve an SD track
         boot();  // WiFi back on; artists are still in RAM
       }
       break;

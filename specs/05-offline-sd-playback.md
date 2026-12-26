@@ -117,6 +117,7 @@ Record: underruns, min free heap, TTFA, max loop ms, decode avg/max µs, decode 
 - **Yes:** mount and scan on `o`, not at boot. Boot doesn't touch the card, and a removed card is detected when it's needed.
 - **Yes:** `o` during a Navidrome track stops and unloads it. The stream can't survive WiFi off, and a clean stop beats a connection error.
 - **Yes:** `d` on "No SD card" / "No MP3 in /music" mounts and scans again, so a card can be inserted without leaving the screen.
+- **Yes:** skip the ID3v2 tag before decoding. Embedded cover art can contain bytes that look like MP3 frames. Reading tags stays out of scope.
 - **Yes:** same test track at 128 / 192 / 320. Maps directly onto the SPEC 04 numbers.
 - **Yes:** one-off libmad measurement, reverted afterwards. Answers whether SPEC 04 picked the right decoder, without a switch left in the code.
 - **Yes:** baseline mode only for SD. It's the default, and task mode's problems were network fetches, which don't happen offline.

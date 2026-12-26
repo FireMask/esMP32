@@ -6,6 +6,7 @@
 #include <optional>
 
 #include <AudioFileSourceBuffer.h>
+#include <AudioFileSourceSD.h>
 #include <AudioGeneratorMP3a.h>
 #include <AudioOutputI2S.h>
 
@@ -52,6 +53,9 @@ public:
   // tells a dropped connection (server closes early) from a normal end of track.
   // Task mode: always true, the outcome shows up later in isRunning()/error().
   bool play(const char* trackId, uint16_t durationSec);
+  // Plays an MP3 from the mounted SD card ("/music/<id>"), same buffer, decoder and stats.
+  // Baseline only: task mode logs an error and returns false.
+  bool playFile(const char* path);
   // Decoder idles, I2S gets silence; connection stays open. Resuming after the server
   // dropped it restarts the track from 0:00 (blocks like play()).
   void setPaused(bool paused);
@@ -70,6 +74,8 @@ public:
 private:
   static void taskMain(void* self);
   bool doPlay(const char* trackId, uint16_t durationSec);  // the pipeline side of play()
+  void resetTrack();  // stop the current track, fresh stats and position
+  bool startDecoder(AudioFileSource& from);  // opened source -> RAM buffer -> decoder -> I2S
   void applyPaused(bool paused);                           // the pipeline side of setPaused()
   void step();  // one pipeline iteration: stats, decode or pause silence, end-of-track check
   void smokeTest();
@@ -79,6 +85,9 @@ private:
 
   NavidromeClient client;  // stateless: only builds the stream URL
   HttpsStreamSource src;
+  AudioFileSourceSD file;
+  AudioFileSource* source = &src;  // the one feeding the current track: src or file
+  uint32_t sourceStart = 0;        // audio starts at this byte (after an ID3 tag), for the stats
   std::optional<AudioFileSourceBuffer> buffer;  // rebuilt per track (close() drops its buffer)
   CountingI2S out;
   AudioGeneratorMP3a mp3;  // Helix; replaced libmad in SPEC 04
