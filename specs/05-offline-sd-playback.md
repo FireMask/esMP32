@@ -1,6 +1,6 @@
 # SPEC 05 — Offline SD playback
 
-> **Status:** Approved
+> **Status:** Implemented
 > **Depends on:** SPEC 04
 > **Date:** 2026-12-04
 > **Objective:** Play MP3 files copied to the SD card's `/music` folder with WiFi off, and measure whether the ESP32-C6 decodes 128/192/320 kbps without underruns when no TLS or network is involved.
@@ -90,12 +90,12 @@ Record: underruns, min free heap, TTFA, max loop ms, decode avg/max µs, decode 
 
 - [x] `pio run` builds with no new warnings in project files.
 - [x] Boot shows no SD access. `o` mounts the card, and the log shows the card size and the file count.
-- [ ] `o` with no card shows "No SD card", with an empty `/music` shows "No MP3 in /music", and `a` goes back in both cases.
-- [ ] SD list shows the `/music/*.mp3` files sorted by name, `w`/`s` move, and names over 39 chars are skipped and logged.
+- [x] `o` with no card shows "No SD card", with an empty `/music` shows "No MP3 in /music", and `a` goes back in both cases.
+- [x] SD list shows the `/music/*.mp3` files sorted by name, `w`/`s` move, and names over 39 chars are skipped and logged.
 - [x] While the SD screen is open or an SD file plays, `WiFi.status()` is not connected (WiFi off). `a` from the SD list reconnects WiFi and shows the artist list without a Navidrome fetch.
-- [ ] `d` plays the selected file. Now Playing shows the filename as the title, elapsed time, and `--:--` total.
+- [x] `d` plays the selected file. Now Playing shows the filename as the title, elapsed time, and `--:--` total.
 - [x] `p` pauses and resumes, `n`/`b` change file, and auto-advance plays the next file and stops after the last.
-- [ ] LCD drawing stays correct while an SD file plays (no corrupted rows from the shared bus).
+- [x] LCD drawing stays correct while an SD file plays (no corrupted rows from the shared bus).
 - [x] In task mode, `playFile()` logs an error and returns false (no crash).
 - [x] Results has A-SD numbers for 128, 192 and 320, and B-SD numbers at 192.
 - [x] Results has the libmad A-SD 192 one-off, and `AudioPlayer` uses Helix again afterwards.
@@ -177,4 +177,4 @@ _Filled in during implementation (steps 6–8)._
 - The C6 has room to spare for offline playback: decode CPU 53–56%, whatever the bitrate.
 - Helix and libmad cost the same offline (54% vs 53%), so Helix stays. SPEC 04's gap between them doesn't show up here.
 - Offline vs TLS: SPEC 04 recorded 97% at 192 and 94% at 128, against 54% and 53% offline. The rerun on 2026-12-25 gives 59% at 192 and 58% at 128, so streaming over TLS costs about 5 points more than SD.
-- Not verified yet: the unchecked acceptance criteria, which need a look at the screen, a missing card, an empty `/music`, or a task-mode build.
+- All acceptance criteria pass. The on-screen ones (SD list, Now Playing, drawing during playback, no-card and empty-folder messages) were checked by hand on the device.
