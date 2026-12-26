@@ -23,6 +23,9 @@ bool wifiConnect(uint32_t timeoutMs) {
     eventsHooked = true;
   }
   WiFi.mode(WIFI_STA);
+  // Power save (on by default) lost 13% of pings while streaming, vs 1% with it off. Costs battery;
+  // SD playback turns the radio off anyway.
+  WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
   WiFi.disconnect();  // clean state on retry
   WiFi.begin(kWifiSsid, kWifiPass);
