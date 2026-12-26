@@ -48,13 +48,26 @@ private:
 };
 }  // namespace
 
-DownloadResult Downloader::track(const Track& t, uint8_t number, const char* dir, Progress cb,
-                                 void* ctx) {
+namespace {
+// <dir>/<NN> - <title>.<ext>
+void trackPath(const Track& t, uint8_t number, const char* dir, const char* ext, char* out) {
   char title[kIdLen - 9];  // the SD list keeps names in Track::id: minus "NN - " and ".mp3"
   sdSafeName(t.title, title, sizeof(title));
+  snprintf(out, kPathLen, "%s/%02u - %s.%s", dir, number, title, ext);
+}
+}  // namespace
+
+bool Downloader::saved(const Track& t, uint8_t number, const char* dir) {
+  char path[kPathLen];
+  trackPath(t, number, dir, "mp3", path);
+  return SD.exists(path);
+}
+
+DownloadResult Downloader::track(const Track& t, uint8_t number, const char* dir, Progress cb,
+                                 void* ctx) {
   char path[kPathLen], part[kPathLen];
-  snprintf(path, sizeof(path), "%s/%02u - %s.mp3", dir, number, title);
-  snprintf(part, sizeof(part), "%s/%02u - %s.part", dir, number, title);
+  trackPath(t, number, dir, "mp3", path);
+  trackPath(t, number, dir, "part", part);
   if (SD.exists(path)) {
     log_i("download: skipped, already there: %s", path);
     return DownloadResult::Skipped;

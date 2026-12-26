@@ -9,7 +9,8 @@
 // Owns a copy of the playing album or SD file list, so browsing elsewhere never disturbs it
 struct Playback {
   bool loaded = false;  // false = nothing loaded
-  bool fromSd = false;  // true = tracks[].id is a filename in kSdMusicDir; played via playFile()
+  bool fromSd = false;  // true = tracks[].id is a filename in sdFolder; played via playFile()
+  char sdFolder[kIdLen] = "";  // folder the SD tracks play from, "" = kSdMusicDir
   char albumTitle[kNameLen];
   Track tracks[kMaxTracks];
   uint8_t trackCount = 0;

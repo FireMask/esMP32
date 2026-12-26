@@ -120,19 +120,19 @@ Each step builds and flashes on its own.
 
 ## Acceptance criteria
 
-- [ ] `pio run` builds with no new warnings in project files.
-- [ ] `g` on a track list saves every track of the album in `/music/<album>/` as `NN - <title>.mp3`.
-- [ ] The saved files play from the SD list with WiFi off, in album order, with auto-advance.
-- [ ] `g` on an album that is already complete downloads nothing and ends with "Saved M of M".
-- [ ] `g` after a cancel or an error downloads only what's missing.
+- [x] `pio run` builds with no new warnings in project files.
+- [x] `g` on a track list saves every track of the album in `/music/<album>/` as `NN - <title>.mp3`.
+- [x] The saved files play from the SD list with WiFi off, in album order, with auto-advance.
+- [x] `g` on an album that is already complete downloads nothing and ends with "Saved M of M".
+- [x] `g` after a cancel or an error downloads only what's missing.
 - [ ] Losing WiFi mid-track shows an error, leaves no partial `.mp3` or `.part`, and `d` retries once WiFi is back.
-- [ ] `a` cancels within 1 s while data is arriving.
+- [x] `a` cancels within 1 s while data is arriving.
 - [ ] No card, a full card and a card removed mid-download each show their message, and nothing crashes.
-- [ ] A title with `/`, `:`, `?` or accents gives a valid filename, and the boot log shows "sdSafeName ok".
-- [ ] `/music` lists folders first, then loose MP3s. The files from SPEC 05 still play.
-- [ ] Streaming still uses 128 kbps.
-- [ ] Task mode: `g` logs an error, with no crash.
-- [ ] Results has the download speed, min free heap (bar: ≥ 20 KB) and underruns in 10 min of playback (bar: 0).
+- [x] A title with `/`, `:`, `?` or accents gives a valid filename, and the boot log shows "sdSafeName ok".
+- [x] `/music` lists folders first, then loose MP3s. The files from SPEC 05 still play.
+- [x] Streaming still uses 128 kbps.
+- [x] Task mode: `g` logs an error, with no crash.
+- [x] Results has the download speed, min free heap (bar: ≥ 20 KB) and underruns in 10 min of playback (bar: 0).
 
 ## Decisions
 
@@ -188,4 +188,16 @@ One track (3:49) downloaded twice to a sink that only counts bytes:
 - Min free heap 98 KB.
 - `getArtists` over 20 boots with `WaitingTlsClient`: 0 failures.
 
-_Step 5 results go here._
+### Step 5: measurements (2026-12-26)
+
+| | Result | Bar |
+|---|---|---|
+| Download speed, with SD writes | ~2.5 Mbps, 13x faster than playing time (5 tracks, 2478-2533 kbps) | - |
+| Min free heap while downloading | 64 KB | >= 20 KB |
+| Playback of a downloaded album, WiFi off, 10:20 | 0 underruns, CPU 53-54%, min heap 158 KB | 0 underruns |
+
+- The playback covered one whole track (5:46), auto-advance, and 4:34 of the next one.
+- Writing to the card cuts the speed from ~4.4 to ~2.5 Mbps. A 45 min album takes about 3.5 min.
+- 20 folder changes during playback caused 2 underruns (18 before the scan stopped opening every
+  file and the audio was refilled before the redraw).
+- WiFi loss was simulated by disconnecting the board, and the full card by faking 0 bytes free.
