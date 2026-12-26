@@ -20,6 +20,16 @@ bool IRAM_ATTR onSendOverflow(i2s_chan_handle_t, i2s_event_data_t*, void* ctx) {
   static_cast<CountingI2S*>(ctx)->underruns++;
   return false;  // no higher-priority task woken
 }
+
+// Total size of an ID3v2 tag at the start of the file, 0 = none. Embedded cover art can hold
+// bytes that look like MP3 frames, so the decoder must not see it. https://id3.org/id3v2.4.0-structure
+uint32_t id3TagSize(AudioFileSource& f) {
+  uint8_t h[10];
+  if (f.read(h, sizeof(h)) != sizeof(h) || memcmp(h, "ID3", 3) != 0) return 0;
+  const uint32_t body = (h[6] & 0x7FUL) << 21 | (h[7] & 0x7FUL) << 14 | (h[8] & 0x7FUL) << 7 |
+                        (h[9] & 0x7FUL);
+  return sizeof(h) + body + (h[5] & 0x10 ? 10 : 0);  // flag 0x10 = 10-byte footer
+}
 }  // namespace
 
 bool CountingI2S::begin() {
@@ -111,7 +121,7 @@ void AudioPlayer::smokeTest() {
   log_i("Smoke test: done in %lu ms (expect ~2010)", millis() - start);
 }
 
-bool AudioPlayer::doPlay(const char* trackId, uint16_t durationSec) {
+void AudioPlayer::resetTrack() {
   const uint16_t failures = st.failures;
   st = StreamStats{};  // per track; failures carry over
   st.failures = failures;
@@ -123,6 +133,46 @@ bool AudioPlayer::doPlay(const char* trackId, uint16_t durationSec) {
   if (millis() - stopStart > 100) log_w("play: stopping previous track took %lu ms", millis() - stopStart);
   out.samples = 0;  // position reads 0:00 while connecting
   err = StreamError::None;
+}
+
+bool AudioPlayer::startDecoder(AudioFileSource& from) {
+  source = &from;
+  sourceStart = from.getPos();
+  buffer.emplace(&from, streamBuffer, sizeof(streamBuffer));
+  out.samples = 0;
+  paused = false;
+  if (!mp3.begin(&*buffer, &out)) {
+    mp3.stop();
+    fail(StreamError::Decode);
+    return false;
+  }
+  running = true;
+  return true;
+}
+
+bool AudioPlayer::playFile(const char* path) {
+  if (kAudioTask) {
+    log_e("playFile: not supported in task mode");
+    return false;
+  }
+  resetTrack();
+  expectedMs = 0;
+  if (!file.open(path)) {
+    fail(StreamError::File);
+    return false;
+  }
+  const uint32_t tag = id3TagSize(file);
+  if (!file.seek(tag, SEEK_SET)) {
+    fail(StreamError::File);
+    return false;
+  }
+  if (!startDecoder(file)) return false;
+  log_i("play: %s, %lu bytes (ID3 tag %lu), heap %u", path, file.getSize(), tag, ESP.getFreeHeap());
+  return true;
+}
+
+bool AudioPlayer::doPlay(const char* trackId, uint16_t durationSec) {
+  resetTrack();
   expectedMs = durationSec * 1000UL;
   if (trackId != this->trackId) strlcpy(this->trackId, trackId, sizeof(this->trackId));
   char url[320];
@@ -135,15 +185,7 @@ bool AudioPlayer::doPlay(const char* trackId, uint16_t durationSec) {
     fail(src.error());
     return false;
   }
-  buffer.emplace(&src, streamBuffer, sizeof(streamBuffer));
-  out.samples = 0;
-  paused = false;
-  if (!mp3.begin(&*buffer, &out)) {
-    mp3.stop();
-    fail(StreamError::Decode);
-    return false;
-  }
-  running = true;
+  if (!startDecoder(src)) return false;
   log_i("play: started in %lu ms, heap %u, RSSI %d dBm", millis() - start, ESP.getFreeHeap(),
         WiFi.RSSI());
   return true;
@@ -153,12 +195,13 @@ void AudioPlayer::stop() {
   if (running) mp3.stop();
   out.stop();  // Helix stop() is a no-op after a natural end, leaving the only I2S channel allocated
   src.close();
+  file.close();
   buffer.reset();
   running = false;
 }
 
 void AudioPlayer::applyPaused(bool p) {
-  if (!p && paused && running && !src.isOpen()) {
+  if (!p && paused && running && source == &src && !src.isOpen()) {
     // ponytail: restarts from 0:00; resuming at the same spot needs Range/timeOffset (later spec)
     log_w("play: connection dropped while paused at %lu ms, restarting track", positionMs());
     doPlay(trackId, expectedMs / 1000);  // clears paused; a failure shows up as error()
@@ -176,7 +219,7 @@ void AudioPlayer::recordLoop(uint32_t loopStartMs) {
 void AudioPlayer::sampleStats() {
   if (out.samples) st.firstAudioMs = out.firstSampleMs;
   st.underruns = out.underruns;
-  st.bytesIn = src.getPos();
+  st.bytesIn = source->getPos() - sourceStart;
   if (buffer) st.bufferFillPct = buffer->getFillLevel() * 100 / kStreamBufferBytes;
   const uint32_t heap = ESP.getFreeHeap();
   if (heap < st.minFreeHeap) st.minFreeHeap = heap;
@@ -229,7 +272,14 @@ void AudioPlayer::step() {
   if (us > st.decodeMaxUs) st.decodeMaxUs = us;
   if (more) return;
   // Decoder finished. Normal end = server closed at the end of the track; anything else fails
-  if (src.error() != StreamError::None) {
+  if (source == &file) {
+    if (file.getPos() < file.getSize()) {
+      fail(StreamError::File);  // reads stopped early: card removed or bad
+    } else {
+      log_i("play: file ended at byte %lu", file.getPos());
+      endTrack();
+    }
+  } else if (src.error() != StreamError::None) {
     fail(src.error());  // stalled
   } else if (src.isOpen()) {
     fail(StreamError::Decode);  // data still coming but the decoder gave up

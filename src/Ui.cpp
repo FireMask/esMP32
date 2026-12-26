@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "AudioConfig.h"
 #include "AudioPlayer.h"
 #include "Display.h"
 #include "Theme.h"
@@ -67,15 +68,17 @@ void Ui::boot() {
     showStatus(errorMessage(FetchResult::NoWifi), true);
     return;
   }
-  showStatus("Loading artists...", false);
-  const FetchResult result = client.fetchArtists(lib);
-  log_i("getArtists: %s, %u artists", fetchResultName(result), lib.artistCount);
-  if (result != FetchResult::Ok) {
-    showStatus(errorMessage(result), true);
-    return;
+  if (!lib.artistCount) {
+    showStatus("Loading artists...", false);
+    const FetchResult result = client.fetchArtists(lib);
+    log_i("getArtists: %s, %u artists", fetchResultName(result), lib.artistCount);
+    if (result != FetchResult::Ok) {
+      showStatus(errorMessage(result), true);
+      return;
+    }
+    state.artistSel = 0;
   }
   state.failed = LoadKind::None;
-  state.artistSel = 0;
   showList(Screen::ArtistList);
 }
 
@@ -115,7 +118,20 @@ void Ui::handleKey(char key) {
           startTrack(state.trackSel);
           showNowPlaying();
         }
+      } else if (state.screen == Screen::SdList) {
+        if (!sdLib.count) {
+          openSd();  // retry
+        } else {
+          loadSd();
+          startTrack(state.sdSel);
+          showNowPlaying();
+        }
       }
+      break;
+    case 'o':
+      if (state.screen == Screen::SdList) break;
+      if (playback.loaded && playback.fromSd) showList(Screen::SdList);  // playback continues
+      else openSd();
       break;
     case 'a':
       if (state.screen == Screen::AlbumList) {
@@ -127,6 +143,12 @@ void Ui::handleKey(char key) {
       } else if (state.screen == Screen::NowPlaying) {
         // Back to the list Now Playing was opened from; playback continues
         showList(npReturn);
+      } else if (state.screen == Screen::SdList) {
+        // Connecting blocks the main loop, which would starve an SD track: drop it
+        player.stop();
+        playback.loaded = false;
+        playback.playing = false;
+        boot();  // WiFi back on; artists are still in RAM
       }
       break;
     case 'p':
@@ -186,9 +208,7 @@ void Ui::update() {
       if (state.screen == Screen::NowPlaying) drawPlayIcon();
     }
   }
-  const uint32_t totalMs = playback.tracks[playback.track].durationSec * 1000UL;
-  const uint32_t sec = min(player.positionMs(), totalMs) / 1000;  // same clamp as drawProgress()
-  if (state.screen == Screen::NowPlaying && sec != drawnSec) drawProgress();
+  if (state.screen == Screen::NowPlaying && shownMs() / 1000 != drawnSec) drawProgress();
 }
 
 void Ui::showList(Screen screen) {
@@ -242,6 +262,27 @@ void Ui::openAlbum() {
   showList(Screen::TrackList);
 }
 
+void Ui::openSd() {
+  if (kAudioTask) {
+    log_e("SD: not supported in task mode");
+    return;
+  }
+  // The stream can't survive WiFi off, so drop the track instead of letting it fail
+  player.stop();
+  playback.loaded = false;
+  playback.playing = false;
+  state.screen = Screen::SdList;
+  state.failed = LoadKind::None;
+  drawHeader("SD");
+  drawListMessage("Loading...", false);
+  wifiOff();
+  sdLib.count = 0;
+  sdLib.mounted = sdMount();
+  if (sdLib.mounted) sdScan(sdLib);
+  state.sdSel = 0;
+  showList(Screen::SdList);
+}
+
 bool Ui::listFailed() const {
   return (state.screen == Screen::AlbumList && state.failed == LoadKind::Albums) ||
          (state.screen == Screen::TrackList && state.failed == LoadKind::Tracks);
@@ -264,9 +305,24 @@ void Ui::drawListMessage(const char* message, bool retry) {
 
 void Ui::loadAlbum() {
   strlcpy(playback.albumTitle, lib.albums[state.albumSel].title, sizeof(playback.albumTitle));
+  playback.fromSd = false;
   playback.trackCount = lib.trackCount;
   memcpy(playback.tracks, lib.tracks, lib.trackCount * sizeof(Track));
   playback.loaded = true;
+}
+
+void Ui::loadSd() {
+  strlcpy(playback.albumTitle, "SD", sizeof(playback.albumTitle));
+  playback.fromSd = true;
+  playback.trackCount = sdLib.count;
+  memcpy(playback.tracks, sdLib.files, sdLib.count * sizeof(Track));
+  playback.loaded = true;
+}
+
+uint32_t Ui::shownMs() const {
+  const uint32_t totalMs = playback.tracks[playback.track].durationSec * 1000UL;
+  const uint32_t posMs = player.positionMs();
+  return totalMs ? min(posMs, totalMs) : posMs;  // Navidrome durations are rounded; SD has none
 }
 
 void Ui::startTrack(uint8_t track) {
@@ -274,6 +330,12 @@ void Ui::startTrack(uint8_t track) {
   playback.playing = true;
   playback.error = StreamError::None;
   log_i("track %u/%u: %s", track + 1, playback.trackCount, playback.tracks[track].title);
+  if (playback.fromSd) {
+    char path[64];
+    snprintf(path, sizeof(path), "%s/%s", kSdMusicDir, playback.tracks[track].id);
+    player.playFile(path);
+    return;
+  }
   // ponytail: blocks ~2s (TLS + server transcode start). A failure is picked up by update().
   player.play(playback.tracks[track].id, playback.tracks[track].durationSec);
 }
@@ -283,6 +345,7 @@ uint16_t Ui::listCount() const {
     case Screen::ArtistList: return lib.artistCount;
     case Screen::AlbumList: return lib.albumCount;
     case Screen::TrackList: return lib.trackCount;
+    case Screen::SdList: return sdLib.count;
     default: return 0;
   }
 }
@@ -292,6 +355,7 @@ uint16_t Ui::listSel() const {
     case Screen::ArtistList: return state.artistSel;
     case Screen::AlbumList: return state.albumSel;
     case Screen::TrackList: return state.trackSel;
+    case Screen::SdList: return state.sdSel;
     default: return 0;
   }
 }
@@ -301,6 +365,7 @@ void Ui::setListSel(uint16_t sel) {
     case Screen::ArtistList: state.artistSel = sel; break;
     case Screen::AlbumList: state.albumSel = sel; break;
     case Screen::TrackList: state.trackSel = sel; break;
+    case Screen::SdList: state.sdSel = sel; break;
     default: break;
   }
 }
@@ -342,10 +407,16 @@ void Ui::drawList() {
     header = lib.artists[state.artistSel].name;  // load failed: nothing loaded yet
   } else if (state.screen == Screen::TrackList) {
     header = lib.albums[state.albumSel].title;
+  } else if (state.screen == Screen::SdList) {
+    header = "SD";
   }
   drawHeader(header);
   if (listFailed()) {
     drawListMessage(errorMessage(loadError), true);
+    return;
+  }
+  if (state.screen == Screen::SdList && !sdLib.count) {
+    drawListMessage(sdLib.mounted ? "No MP3 in /music" : "No SD card", true);
     return;
   }
   // Each row paints its own background, so only the area below the last row is cleared (no flicker)
@@ -373,9 +444,9 @@ void Ui::drawRow(uint16_t index) {
     title = album.title;
     sub = subBuf;
   } else {
-    const Track& track = lib.tracks[index];
-    char time[8];
-    formatTime(time, sizeof(time), track.durationSec);
+    const Track& track = state.screen == Screen::SdList ? sdLib.files[index] : lib.tracks[index];
+    char time[8] = "--:--";  // SD files have no known duration
+    if (track.durationSec) formatTime(time, sizeof(time), track.durationSec);
     snprintf(subBuf, sizeof(subBuf), "%u. %s", index + 1, time);
     title = track.title;
     sub = subBuf;
@@ -459,7 +530,7 @@ void Ui::drawProgress() {
   const Track& track = playback.tracks[playback.track];
   const uint32_t totalMs = track.durationSec * 1000UL;
   const int16_t barW = kScreenW - 2 * kPadX;
-  const uint32_t posMs = min(player.positionMs(), totalMs);  // durations are rounded
+  const uint32_t posMs = shownMs();
   const int16_t fillW = totalMs ? (int64_t)barW * posMs / totalMs : 0;
   drawnSec = posMs / 1000;
 
@@ -468,9 +539,9 @@ void Ui::drawProgress() {
   progressStrip.fillRect(kPadX, 0, fillW, kNpBarH, kColorAccent);
   progressStrip.fillRect(kPadX + fillW, 0, barW - fillW, kNpBarH, kColorTrack);
 
-  char elapsed[8], total[8];
+  char elapsed[8], total[8] = "--:--";  // SD files have no known duration
   formatTime(elapsed, sizeof(elapsed), drawnSec);
-  formatTime(total, sizeof(total), track.durationSec);
+  if (track.durationSec) formatTime(total, sizeof(total), track.durationSec);
   progressStrip.setFont(kFontSub);
   progressStrip.setTextColor(kColorTextDim);
   progressStrip.setTextDatum(textdatum_t::top_left);

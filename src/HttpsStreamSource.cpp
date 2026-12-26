@@ -1,6 +1,7 @@
 #include "HttpsStreamSource.h"
 
 #include <Arduino.h>
+#include <WiFi.h>
 
 namespace {
 constexpr uint32_t kTimeoutMs = 10000;  // connect and first byte
@@ -44,7 +45,8 @@ uint32_t HttpsStreamSource::read(void* data, uint32_t len) {
   const uint32_t start = millis();
   while (http.connected() && !http.getStreamPtr()->available()) {
     if (millis() - start > kStallMs) {
-      log_w("stream: stalled %lu ms at byte %lu", kStallMs, pos);
+      log_w("stream: stalled %lu ms at byte %lu, WiFi status %d, RSSI %d dBm", kStallMs, pos,
+            WiFi.status(), WiFi.RSSI());
       stalled = true;
       err = StreamError::Connect;
       return 0;

@@ -44,6 +44,35 @@ Working LovyanGFX settings: SPI 40 MHz, `offset_x = 34`, `invert = true`.
 - Tested: 8 GB SDHC, FAT32 ✓
 - Cards up to 32 GB work as-is. Larger (SDXC/exFAT) cards must be reformatted to FAT32; Arduino SD has no exFAT
 
+## I2S DAC (GY-PCM5102A)
+
+Tested 2026-12-25: stereo playback from Navidrome, 0 underruns at 128 kbps.
+
+In the DAC header's pin order (DIN comes **before** LRCK, but goes to the higher GPIO):
+
+| DAC pin | Connect to |
+|---|---|
+| SCK | GND, on the DAC board (no master clock from the ESP32: the DAC uses its internal PLL) |
+| BCK | GPIO1 |
+| DIN | GPIO3 |
+| LRCK | GPIO2 |
+| GND | GND |
+| VIN | 5V |
+
+Config pads on the back (middle pad joined to one side; with the header on top, L = top, H = bottom). Our board (V1328) came with them open:
+
+| Pads | Function | Level |
+|---|---|---|
+| H1L | FLT (filter) | L |
+| H2L | DEMP (de-emphasis) | L |
+| H3L | XSMT (soft mute) | **H** (low = muted) |
+| H4L | FMT (I2S format) | L |
+
+- Same thing with jumper wires on the side pins: XSMT to A3V3 (never 5V), FLT/DEMP/FMT to AGND
+- Never join all three pads of a group: it shorts 3.3V to GND
+- The jack is line level: use an amp or powered speakers. Earbuds are OK for a test
+- Sound on one side only: check that the plug is pushed all the way in
+
 ## Factory demo firmware
 
 Runs a RAM test, then mounts the SD card and cycles through `*.png` files in the card's root folder, plus a BLE test.

@@ -7,6 +7,7 @@
 #include "Library.h"
 #include "NavidromeClient.h"
 #include "Playback.h"
+#include "SdLibrary.h"
 #include "UiState.h"
 
 class AudioPlayer;
@@ -31,21 +32,26 @@ public:
   void update();  // call every loop(): advances playback, repaints what changed
 
 private:
-  // Artist, album and track lists share the same list logic, picked by state.screen
+  // Artist, album, track and SD lists share the same list logic, picked by state.screen
   uint16_t listCount() const;
   uint16_t listSel() const;
   void setListSel(uint16_t sel);
   void moveSelection(int8_t delta);
-  void boot();  // WiFi connect, then the first list; on failure shows the error with retry
+  // WiFi connect, then the artist list (fetched only if not in RAM); on failure shows the error
+  // with retry. Also the way back from the SD screen.
+  void boot();
   void showStatus(const char* message, bool retry);
   void showList(Screen screen);  // switch to a list screen, keeping its selection in view
   void showNowPlaying();
   void openArtist();  // album list of the selected artist; fetches unless already loaded
   void openAlbum();   // track list of the selected album; always fetches
+  void openSd();      // stop any stream, WiFi off, mount and scan the card, SD list
   bool listFailed() const;  // the current list's load failed and shows "d: retry"
   void drawListMessage(const char* message, bool retry);  // centered in the list area
   void loadAlbum();  // copy the browsed album (lib.tracks) into playback
-  void startTrack(uint8_t track);  // play a track of the copied album from 0:00
+  void loadSd();     // copy the SD file list into playback
+  void startTrack(uint8_t track);  // play a track of the copied album or SD list from 0:00
+  uint32_t shownMs() const;  // position for display: clamped to the total, when there is one
   void skipTrack(int8_t delta);  // n / b: stays within the album
 
   void drawHeader(const char* title);
@@ -69,6 +75,7 @@ private:
   NavidromeClient client;
   FetchResult loadError = FetchResult::Ok;  // why the failed list load failed
   Library lib;
+  SdLibrary sdLib;
   Screen npReturn = Screen::TrackList;  // where `a` on Now Playing goes back to
   lgfx::LGFX_Sprite progressStrip;  // progress bar + times, pushed as one strip
   uint32_t drawnSec = 0;            // elapsed second currently on screen

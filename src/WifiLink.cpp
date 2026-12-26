@@ -4,6 +4,11 @@
 
 #include "secrets.h"
 
+void wifiOff() {
+  WiFi.mode(WIFI_OFF);
+  log_i("WiFi: off");
+}
+
 bool wifiConnect(uint32_t timeoutMs) {
   if (WiFi.status() == WL_CONNECTED) return true;
   static bool eventsHooked = false;
@@ -18,6 +23,9 @@ bool wifiConnect(uint32_t timeoutMs) {
     eventsHooked = true;
   }
   WiFi.mode(WIFI_STA);
+  // Power save (on by default) lost 13% of pings while streaming, vs 1% with it off. Costs battery;
+  // SD playback turns the radio off anyway.
+  WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
   WiFi.disconnect();  // clean state on retry
   WiFi.begin(kWifiSsid, kWifiPass);
