@@ -1,6 +1,7 @@
 #include "Ui.h"
 
 #include <Arduino.h>
+#include <HTTPClient.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -8,6 +9,7 @@
 #include "AudioPlayer.h"
 #include "Display.h"
 #include "Theme.h"
+#include "WaitingTlsClient.h"
 #include "WifiLink.h"
 
 namespace {
@@ -27,6 +29,43 @@ const char* errorMessage(FetchResult r) {
     case FetchResult::Auth: return "Auth failed";
     default: return "Bad response";
   }
+}
+
+// TEMPORARY (SPEC 07 step 1): downloads a track without saving it, to see how the server ends it
+class CountingSink : public Stream {
+public:
+  size_t write(uint8_t) override { return bytes++, 1; }
+  size_t write(const uint8_t*, size_t len) override { return bytes += len, len; }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  uint32_t bytes = 0;
+};
+
+void testDownload(NavidromeClient& client, const Track& track) {
+  char url[320];
+  if (!client.streamUrl(track.id, kDownloadMaxBitRate, url, sizeof(url))) return;
+  WaitingTlsClient tls;
+  tls.useBuiltinCACertBundle();
+  HTTPClient http;
+  http.setConnectTimeout(10000);
+  http.setTimeout(10000);
+  if (!http.begin(tls, url)) return;
+  const char* keys[] = {"Transfer-Encoding", "Content-Type"};
+  http.collectHeaders(keys, 2);
+  uint32_t start = millis();
+  const int status = http.GET();
+  log_i("download: HTTP %d after %lu ms, Content-Length %d, Transfer-Encoding \"%s\", type %s",
+        status, millis() - start, http.getSize(), http.header("Transfer-Encoding").c_str(),
+        http.header("Content-Type").c_str());
+  CountingSink sink;
+  start = millis();
+  const int result = status == 200 ? http.writeToStream(&sink) : status;
+  const uint32_t ms = millis() - start;
+  log_i("download: result %d (%s), %lu bytes in %lu ms = %lu kbps, track %u s, min heap %lu",
+        result, result < 0 ? http.errorToString(result).c_str() : "ok", sink.bytes, ms,
+        ms ? (uint32_t)(sink.bytes * 8ULL / ms) : 0, track.durationSec, ESP.getMinFreeHeap());
+  http.end();
 }
 }  // namespace
 
@@ -163,6 +202,14 @@ void Ui::handleKey(char key) {
         drawPlayIcon();
       } else if (playback.loaded) {
         showNowPlaying();
+      }
+      break;
+    case 'g':  // TEMPORARY (SPEC 07 step 1)
+      if (state.screen == Screen::TrackList && lib.trackCount) {
+        player.stop();
+        playback.loaded = false;
+        playback.playing = false;
+        testDownload(client, lib.tracks[0]);
       }
       break;
     case 'n': skipTrack(1); break;
