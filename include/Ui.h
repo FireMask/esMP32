@@ -49,7 +49,9 @@ private:
   bool listFailed() const;  // the current list's load failed and shows "d: retry"
   void drawListMessage(const char* message, bool retry);  // centered in the list area
   void loadAlbum();  // copy the browsed album (lib.tracks) into playback
-  void startTrack(uint8_t track);  // play a track of the copied album from 0:00
+  void loadSd();     // copy the SD file list into playback
+  void startTrack(uint8_t track);  // play a track of the copied album or SD list from 0:00
+  uint32_t shownMs() const;  // position for display: clamped to the total, when there is one
   void skipTrack(int8_t delta);  // n / b: stays within the album
 
   void drawHeader(const char* title);

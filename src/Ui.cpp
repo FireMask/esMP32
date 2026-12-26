@@ -119,18 +119,19 @@ void Ui::handleKey(char key) {
           showNowPlaying();
         }
       } else if (state.screen == Screen::SdList) {
-        if (!sdLib.count) openSd();  // retry; playing a file is SPEC 05 step 5
+        if (!sdLib.count) {
+          openSd();  // retry
+        } else {
+          loadSd();
+          startTrack(state.sdSel);
+          showNowPlaying();
+        }
       }
       break;
     case 'o':
-      if (state.screen != Screen::SdList) openSd();
-      break;
-    case 'f':  // SPEC 05 step 4 debug key: play the first SD file; step 5 replaces it with `d`
-      if (state.screen == Screen::SdList && sdLib.count) {
-        char path[64];
-        snprintf(path, sizeof(path), "%s/%s", kSdMusicDir, sdLib.files[0].id);
-        player.playFile(path);
-      }
+      if (state.screen == Screen::SdList) break;
+      if (playback.loaded && playback.fromSd) showList(Screen::SdList);  // playback continues
+      else openSd();
       break;
     case 'a':
       if (state.screen == Screen::AlbumList) {
@@ -143,7 +144,10 @@ void Ui::handleKey(char key) {
         // Back to the list Now Playing was opened from; playback continues
         showList(npReturn);
       } else if (state.screen == Screen::SdList) {
-        player.stop();  // connecting blocks the main loop, which would starve an SD track
+        // Connecting blocks the main loop, which would starve an SD track: drop it
+        player.stop();
+        playback.loaded = false;
+        playback.playing = false;
         boot();  // WiFi back on; artists are still in RAM
       }
       break;
@@ -204,9 +208,7 @@ void Ui::update() {
       if (state.screen == Screen::NowPlaying) drawPlayIcon();
     }
   }
-  const uint32_t totalMs = playback.tracks[playback.track].durationSec * 1000UL;
-  const uint32_t sec = min(player.positionMs(), totalMs) / 1000;  // same clamp as drawProgress()
-  if (state.screen == Screen::NowPlaying && sec != drawnSec) drawProgress();
+  if (state.screen == Screen::NowPlaying && shownMs() / 1000 != drawnSec) drawProgress();
 }
 
 void Ui::showList(Screen screen) {
@@ -303,9 +305,24 @@ void Ui::drawListMessage(const char* message, bool retry) {
 
 void Ui::loadAlbum() {
   strlcpy(playback.albumTitle, lib.albums[state.albumSel].title, sizeof(playback.albumTitle));
+  playback.fromSd = false;
   playback.trackCount = lib.trackCount;
   memcpy(playback.tracks, lib.tracks, lib.trackCount * sizeof(Track));
   playback.loaded = true;
+}
+
+void Ui::loadSd() {
+  strlcpy(playback.albumTitle, "SD", sizeof(playback.albumTitle));
+  playback.fromSd = true;
+  playback.trackCount = sdLib.count;
+  memcpy(playback.tracks, sdLib.files, sdLib.count * sizeof(Track));
+  playback.loaded = true;
+}
+
+uint32_t Ui::shownMs() const {
+  const uint32_t totalMs = playback.tracks[playback.track].durationSec * 1000UL;
+  const uint32_t posMs = player.positionMs();
+  return totalMs ? min(posMs, totalMs) : posMs;  // Navidrome durations are rounded; SD has none
 }
 
 void Ui::startTrack(uint8_t track) {
@@ -313,6 +330,12 @@ void Ui::startTrack(uint8_t track) {
   playback.playing = true;
   playback.error = StreamError::None;
   log_i("track %u/%u: %s", track + 1, playback.trackCount, playback.tracks[track].title);
+  if (playback.fromSd) {
+    char path[64];
+    snprintf(path, sizeof(path), "%s/%s", kSdMusicDir, playback.tracks[track].id);
+    player.playFile(path);
+    return;
+  }
   // ponytail: blocks ~2s (TLS + server transcode start). A failure is picked up by update().
   player.play(playback.tracks[track].id, playback.tracks[track].durationSec);
 }
@@ -507,7 +530,7 @@ void Ui::drawProgress() {
   const Track& track = playback.tracks[playback.track];
   const uint32_t totalMs = track.durationSec * 1000UL;
   const int16_t barW = kScreenW - 2 * kPadX;
-  const uint32_t posMs = min(player.positionMs(), totalMs);  // durations are rounded
+  const uint32_t posMs = shownMs();
   const int16_t fillW = totalMs ? (int64_t)barW * posMs / totalMs : 0;
   drawnSec = posMs / 1000;
 
@@ -516,9 +539,9 @@ void Ui::drawProgress() {
   progressStrip.fillRect(kPadX, 0, fillW, kNpBarH, kColorAccent);
   progressStrip.fillRect(kPadX + fillW, 0, barW - fillW, kNpBarH, kColorTrack);
 
-  char elapsed[8], total[8];
+  char elapsed[8], total[8] = "--:--";  // SD files have no known duration
   formatTime(elapsed, sizeof(elapsed), drawnSec);
-  formatTime(total, sizeof(total), track.durationSec);
+  if (track.durationSec) formatTime(total, sizeof(total), track.durationSec);
   progressStrip.setFont(kFontSub);
   progressStrip.setTextColor(kColorTextDim);
   progressStrip.setTextDatum(textdatum_t::top_left);
